@@ -37,7 +37,7 @@ ALIGNN_ENV_SETUP = {
     "note": (
         "alignn runs on plain PyTorch (DGL is no longer needed) and pulls in "
         "jarvis-tools, so it sits happily in its own environment — locally, "
-        "`pip install -r requirements-alignn.txt` does the whole thing. "
+        "`pip install -r requirements/requirements-alignn.txt` does the whole thing. "
         "Checkpoints download from Figshare on first use and are cached in "
         "~/.cache/atomgptlab/alignn_ff/."
     ),
@@ -120,7 +120,7 @@ def generate_alignn_calculator_code(model_size, device="cpu", indent=""):
         '    from alignn.ff.ff import AlignnAtomwiseCalculator, get_figshare_model_ff',
         'except ImportError as _alignn_ie:',
         '    print(f"❌ alignn is not installed: {_alignn_ie}")',
-        '    print("   pip install alignn  (see requirements-alignn.txt)")',
+        '    print("   pip install alignn  (see requirements/requirements-alignn.txt)")',
         '    raise',
         '',
         '# Downloads from Figshare on first use and unpacks into',

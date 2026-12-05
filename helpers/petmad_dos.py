@@ -139,7 +139,7 @@ def render_petmad_dos_panel(structures: dict) -> None:
     # can still be generated.
     if not PETMAD_DOS_AVAILABLE:
         st.error("**upet is not installed** in this environment, so the calculation cannot "
-                 "run here.  \nRun `pip install upet` (or use `requirements-upet.txt`) and "
+                 "run here.  \nRun `pip install upet` (or use `requirements/requirements-upet.txt`) and "
                  "restart the app — or generate the standalone script.")
         return
 
@@ -670,7 +670,7 @@ def render_dos_script(script_content, embedded):
     with st.expander("📋 Generated PET-MAD-DOS Script", expanded=True):
         st.code(script_content, language="python")
         st.info(
-            "**Usage:** install `upet` (e.g. from `requirements-upet.txt`), "
+            "**Usage:** install `upet` (e.g. from `requirements/requirements-upet.txt`), "
             + ("then run `python run_petmad_dos.py` — the uploaded structures are "
                "embedded in the script. "
                if embedded else
@@ -736,7 +736,7 @@ DOS settings
 
 {input_desc}
 
-Requirements: pip install upet ase matplotlib  (or requirements-upet.txt)
+Requirements: pip install upet ase matplotlib  (or requirements/requirements-upet.txt)
 
 Outputs (per structure, under ``dos_results/<basename>/``):
   * dos_data.csv     - raw model DOS: energy on the model's grid (eV), E - E_F (eV), total DOS{', one column per atom' if per_atom else ''}

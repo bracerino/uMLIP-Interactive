@@ -12,7 +12,7 @@
 #
 #   python3 -m venv dpa_env
 #   source dpa_env/bin/activate      # Windows: dpa_env\Scripts\activate
-#   pip install -r requirements-dpa.txt
+#   pip install -r requirements/requirements-dpa.txt
 #   streamlit run app.py
 #
 # Checkpoints download from the `deepmodelingcommunity` Hugging Face org on

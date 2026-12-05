@@ -82,7 +82,7 @@ def mace_cueq_arg(enable_cueq=False, device="cpu"):
 
 # cuEquivariance acceleration for SevenNet. SevenNet also supports OpenEquivariance
 # and FlashTP, but only cuEquivariance is offered here: it is the one that installs
-# with a plain pip command (see requirements-sevennet.txt), while FlashTP has to be
+# with a plain pip command (see requirements/requirements-sevennet.txt), while FlashTP has to be
 # built from source. https://sevennet.readthedocs.io/en/latest/user_guide/accelerator.html
 SEVENNET_CUEQ_MODULE = "cuequivariance"
 SEVENNET_CUEQ_INSTALL = [

@@ -24,6 +24,7 @@ from helpers.alignn_models import (
 from helpers.prophet_models import (
     is_prophet_model, generate_prophet_calculator_code,
 )
+from helpers.hyff_models import is_hyff_model, generate_hyff_calculator_code
 from helpers.umof_models import (
     is_umof_model, generate_umof_calculator_code,
 )
@@ -106,6 +107,10 @@ def build_calculator_code(selected_model, model_size, device, dtype,
     elif is_prophet_model(selected_model, model_size):
         # Prophet: a Hugging Face checkpoint, plus magnetic moments for the spin model.
         calculator_setup_str = generate_prophet_calculator_code(
+            model_size, device=device, indent="")
+    elif is_hyff_model(selected_model, model_size):
+        # HyFF: its own ASE calculator, eager engine.
+        calculator_setup_str = generate_hyff_calculator_code(
             model_size, device=device, indent="")
     elif is_umof_model(selected_model, model_size):
         # uMOF: MACE fine-tuned for MOFs, unpacked from a Figshare zip.

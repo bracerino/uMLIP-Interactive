@@ -59,7 +59,7 @@ PROPHET_ENV_SETUP = {
     "note": (
         "prophet-mlip installs from GitHub (there is no PyPI release yet) and needs "
         "Python ≥ 3.11, torch ≥ 2.7 and ASE ≥ 3.29 — locally, `pip install -r "
-        "requirements-prophet.txt` does the whole thing. Weights download from "
+        "requirements/requirements-prophet.txt` does the whole thing. Weights download from "
         "huggingface.co/kairosmaterial/prophet on first use (not gated, no token) "
         "and are cached in ~/.cache/prophet_models/. Research-preview models, "
         "CC-BY-4.0 weights / MIT code."

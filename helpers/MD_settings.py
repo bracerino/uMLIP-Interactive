@@ -718,275 +718,280 @@ def setup_md_parameters_ui(default_settings=None, save_settings_function=None):
     return md_params
 
 
-def run_md_simulation(atoms, calculator, md_params, log_queue, structure_name):
-    """Run MD simulation with selected ensemble and parameters"""
-    try:
-        log_queue.put(f"Starting MD simulation for {structure_name}")
-        log_queue.put(f"  Ensemble: {md_params['ensemble']}")
-        log_queue.put(f"  Temperature: {md_params['temperature']} K")
-        log_queue.put(f"  Steps: {md_params['n_steps']}")
-        log_queue.put(f"  Timestep: {md_params['timestep']} fs")
+class _MDStopped(Exception):
+    """Raised by the stop observer when the user presses Stop."""
 
-        atoms = atoms.copy()
-        atoms.calc = calculator
 
-        # Initial energy
-        log_queue.put(f"  Initial energy calculation...")
-        try:
-            initial_energy = atoms.get_potential_energy()
-            log_queue.put(f"  Initial energy: {initial_energy:.6f} eV")
-        except Exception as e:
-            log_queue.put(f"  Warning: Could not calculate initial energy: {str(e)}")
-            initial_energy = None
+def _pre_npt_helpers():
+    """pre_npt_enabled / pre_npt_stage_params / PreNPTAverager, from the very
+    source the generated MD script embeds, so both behave identically."""
+    from helpers.md_pre_npt import PRE_NPT_SRC
+    ns = {}
+    exec(PRE_NPT_SRC, ns)
+    return ns
 
-        # Set velocities
-        log_queue.put(f"  Setting initial velocities (Maxwell-Boltzmann distribution)...")
+
+def build_md_integrator(atoms, md_params, log):
+    """The ASE integrator for ``md_params['ensemble']``.
+
+    Mirrors ``run_md_stage`` of the generated MD script (helpers/
+    generate_md_script.py), so a run in the app and a run of the generated
+    script use the same integrator with the same parameters.
+    """
+    dt = md_params['timestep'] * units.fs
+    # The panel labels Melchionna "NPT (Melchionna) ⚠️".
+    ensemble = md_params['ensemble'].replace("⚠️", "").strip()
+    T = md_params['temperature']
+    taut_fs = md_params.get('taut', 100.0)
+    taup_fs = md_params.get('taup', 1000.0)
+    p_gpa = md_params.get('target_pressure_gpa', 0.0)
+    coupling = str(md_params.get('pressure_coupling_type', '')).lower()
+
+    def _bulk_modulus():
+        b = md_params.get('bulk_modulus', 140.0)
+        return b if b and b > 0 else 140.0
+
+    if ensemble == "NVE":
+        log("  ✓ NVE (VelocityVerlet)")
+        return VelocityVerlet(atoms, timestep=dt)
+
+    if ensemble == "NVT-Langevin":
+        friction = md_params.get('friction', 0.02)
+        log(f"  ✓ NVT-Langevin (friction = {friction} 1/fs)")
+        return Langevin(atoms, timestep=dt, temperature_K=T, friction=friction / units.fs)
+
+    if ensemble == "NVT-Berendsen":
+        log(f"  ✓ NVT-Berendsen (taut = {taut_fs} fs)")
+        return NVTBerendsen(atoms, timestep=dt, temperature_K=T, taut=taut_fs * units.fs)
+
+    if ensemble == "NPT (Berendsen)":
+        b = _bulk_modulus()
+        kw = dict(timestep=dt, temperature_K=T, taut=taut_fs * units.fs,
+                  taup=taup_fs * units.fs,
+                  compressibility_au=1.0 / (b * units.GPa),
+                  pressure_au=p_gpa * units.GPa)
+        if coupling == 'anisotropic':
+            mask = (int(md_params.get('berendsen_mask_a', True)),
+                    int(md_params.get('berendsen_mask_b', True)),
+                    int(md_params.get('berendsen_mask_c', True)))
+            if not any(mask):
+                raise ValueError("All Berendsen axis masks are off; couple at least one axis.")
+            log(f"  ✓ NPT-Berendsen (anisotropic, axis mask {mask}): P = {p_gpa} GPa, "
+                f"taut = {taut_fs} fs, taup = {taup_fs} fs, B = {b} GPa")
+            return Inhomogeneous_NPTBerendsen(atoms, mask=mask, **kw)
+        log(f"  ✓ NPT-Berendsen (isotropic): P = {p_gpa} GPa, taut = {taut_fs} fs, "
+            f"taup = {taup_fs} fs, B = {b} GPa")
+        return NPTBerendsen(atoms, **kw)
+
+    if ensemble == "NPT (MTK Isotropic)":
+        if not NPT_MTK_ISO_AVAILABLE:
+            raise ImportError("IsotropicMTKNPT is not available in this ASE.")
+        log(f"  ✓ NPT-MTK isotropic: P = {p_gpa} GPa, tdamp = {taut_fs} fs, pdamp = {taup_fs} fs")
+        return IsotropicMTKNPT(atoms, timestep=dt, temperature_K=T,
+                               pressure_au=p_gpa * units.GPa,
+                               tdamp=taut_fs * units.fs, pdamp=taup_fs * units.fs)
+
+    if ensemble == "NPT (MTK Full)":
+        if not NPT_MTK_FULL_AVAILABLE:
+            raise ImportError("MTKNPT is not available in this ASE.")
+        kw = dict(timestep=dt, temperature_K=T, pressure_au=p_gpa * units.GPa,
+                  tdamp=taut_fs * units.fs, pdamp=taup_fs * units.fs)
+        if coupling == 'axis_selective':
+            mask = (bool(md_params.get('mtk_mask_a', True)),
+                    bool(md_params.get('mtk_mask_b', True)),
+                    bool(md_params.get('mtk_mask_c', True)))
+            if not any(mask):
+                raise ValueError("All MTK axis masks are off; couple at least one axis.")
+            if NPT_MTK_MASKED_AVAILABLE:
+                log(f"  ✓ NPT-MTK axis-selective (mask a,b,c = {mask}): P = {p_gpa} GPa")
+                return MaskedMTKNPT(atoms, mask=mask, **kw)
+            log("  ⚠️ MaskedMTKNPT is not in this ASE; using full MTK (all axes + shear free).")
+        log(f"  ✓ NPT-MTK full: P = {p_gpa} GPa, tdamp = {taut_fs} fs, pdamp = {taup_fs} fs")
+        return MTKNPT(atoms, **kw)
+
+    if ensemble == "NPT (BAOAB Langevin)":
+        if not NPT_BAOAB_AVAILABLE:
+            raise ImportError("LangevinBAOAB is not available in this ASE.")
+        friction = md_params.get('friction', 0.02)
+        if not friction or friction <= 0:
+            friction = 0.02
+        hydrostatic = coupling != 'full_anisotropic'
+        # ASE's LangevinBAOAB needs an explicit generator (self.rng is not
+        # set when rng=None); same workaround as the generated script.
+        rng = np.random.default_rng(md_params.get('rng_seed'))
+        log(f"  ✓ NPT-BAOAB Langevin ({'isotropic' if hydrostatic else 'full cell'}): "
+            f"P = {p_gpa} GPa, friction = {friction} 1/fs, P_tau = {taup_fs} fs")
+        # LangevinBAOAB takes a stress: a pressure P is a stress of -P.
+        return LangevinBAOAB(atoms, timestep=dt, temperature_K=T,
+                             externalstress=-p_gpa * units.GPa, hydrostatic=hydrostatic,
+                             T_tau=(1.0 / friction) * units.fs,
+                             P_tau=taup_fs * units.fs, rng=rng)
+
+    if ensemble == "NPT (Melchionna)":
+        if not NPT_MELCHIONNA_AVAILABLE:
+            raise ImportError("MelchionnaNPT is not available in this ASE.")
+        b = _bulk_modulus()
+        log(f"  ⚠️ NPT-Melchionna (deprecated): P = {p_gpa} GPa, ttime = {taut_fs} fs, "
+            f"taup = {taup_fs} fs, B = {b} GPa")
+        # A scalar externalstress is read by MelchionnaNPT as a pressure.
+        return MelchionnaNPT(atoms, timestep=dt, temperature_K=T,
+                             externalstress=p_gpa * units.GPa,
+                             ttime=taut_fs * units.fs,
+                             pfactor=(taup_fs * units.fs) ** 2 * b * units.GPa)
+
+    raise ValueError(f"Unknown ensemble: {md_params['ensemble']}")
+
+
+def _run_md_stage(atoms, md_params, log_queue, label, stop_event,
+                  init_velocities=True, extra_observers=()):
+    """One MD run of ``atoms`` (modified in place).
+
+    Returns (logger, stopped). Integrator errors propagate to the caller.
+    """
+    log = log_queue.put
+    log(f"  Ensemble: {md_params['ensemble']} | T = {md_params['temperature']} K | "
+        f"{md_params['n_steps']} steps × {md_params['timestep']} fs")
+
+    if init_velocities:
         MaxwellBoltzmannDistribution(atoms, temperature_K=md_params['temperature'])
-
-        velocities = atoms.get_velocities()
-        max_velocity = np.max(np.linalg.norm(velocities, axis=1))
-        log_queue.put(f"  Maximum velocity: {max_velocity:.6f} Å/fs")
-
-        # Remove COM motion if requested
         if md_params.get('remove_com_motion', True):
             Stationary(atoms)
-            log_queue.put(f"  Center of mass motion removed")
-
-        dt = md_params['timestep'] * units.fs
-        log_queue.put(f"  Using timestep: {md_params['timestep']} fs = {dt:.2e} ASE units")
-
-        first_atom_pos = atoms.positions[0].copy()
-        log_queue.put(f"  Initial position of first atom: {first_atom_pos}")
-
-        # Initialize MD object based on ensemble
-        ensemble = md_params['ensemble']
-
-        if ensemble == "NVE":
-            md_object = VelocityVerlet(atoms, timestep=dt)
-            log_queue.put("✓ NVE ensemble initialized")
-
-        elif ensemble == "NVT-Langevin":
-            friction_coefficient = md_params.get('friction', 0.02) / units.fs
-            md_object = Langevin(
-                atoms,
-                timestep=dt,
-                temperature_K=md_params['temperature'],
-                friction=friction_coefficient
-            )
-            log_queue.put(f"✓ NVT-Langevin ensemble initialized (friction={md_params.get('friction', 0.02)} 1/fs)")
-
-        elif ensemble == "NVT-Berendsen":
-            taut = md_params.get('taut', 100.0) * units.fs
-            md_object = NVTBerendsen(
-                atoms,
-                timestep=dt,
-                temperature_K=md_params['temperature'],
-                taut=taut
-            )
-            log_queue.put(f"✓ NVT-Berendsen ensemble initialized (taut={md_params.get('taut', 100.0)} fs)")
-
-        elif ensemble == "NPT (Berendsen)":
-            if not NPT_BERENDSEN_AVAILABLE:
-                raise ImportError("NPT Berendsen not available")
-
-            target_pressure_gpa = md_params.get('target_pressure_gpa', 0.0)
-            taut_fs = md_params.get('taut', 100.0)
-            taup_fs = md_params.get('taup', 1000.0)
-            bulk_modulus_gpa = md_params.get('bulk_modulus', 140.0)
-
-            # Calculate compressibility from bulk modulus
-            # Compressibility β_T = 1/B, need it in ASE units (eV/Å³)
-            # 1 GPa = 160.2176 eV/Å³, so β_T (eV/Å³)⁻¹ = 1 / (B_GPa * 160.2176)
-            compressibility_au = 1.0 / (bulk_modulus_gpa * 160.2176)
-
-            coupling_type = md_params.get('pressure_coupling_type', 'isotropic')
-
-            if coupling_type == "isotropic":
-                md_object = NPTBerendsen(
-                    atoms,
-                    timestep=dt,
-                    temperature_K=md_params['temperature'],
-                    pressure_au=target_pressure_gpa * units.GPa,
-                    taut=taut_fs * units.fs,
-                    taup=taup_fs * units.fs,
-                    compressibility_au=compressibility_au
-                )
-                log_queue.put(
-                    f"✓ NPT-Berendsen (isotropic) initialized: P={target_pressure_gpa} GPa, taup={taup_fs} fs")
-
-            elif coupling_type == "anisotropic":
-                # ASE's Berendsen barostat scales each lattice vector independently
-                # toward a single (hydrostatic) target pressure. The mask selects which
-                # axes are coupled; it does NOT support different pressures per axis.
-                mask = (
-                    int(md_params.get('berendsen_mask_a', True)),
-                    int(md_params.get('berendsen_mask_b', True)),
-                    int(md_params.get('berendsen_mask_c', True)),
-                )
-
-                md_object = Inhomogeneous_NPTBerendsen(
-                    atoms,
-                    timestep=dt,
-                    temperature_K=md_params['temperature'],
-                    pressure_au=target_pressure_gpa * units.GPa,
-                    taut=taut_fs * units.fs,
-                    taup=taup_fs * units.fs,
-                    compressibility_au=compressibility_au,
-                    mask=mask
-                )
-                log_queue.put(
-                    f"✓ NPT-Berendsen (anisotropic) initialized: P={target_pressure_gpa} GPa, "
-                    f"axis mask (a,b,c)={mask}, taup={taup_fs} fs")
-
-        elif ensemble == "NPT (MTK Isotropic)":
-            if not NPT_MTK_ISO_AVAILABLE:
-                raise ImportError("MTK Isotropic NPT not available")
-
-            target_pressure_pa = md_params.get('target_pressure_gpa', 0.0) * units.GPa
-            tdamp_fs = md_params.get('taut', 100.0) * units.fs
-            pdamp_fs = md_params.get('taup', 1000.0) * units.fs
-
-            md_object = IsotropicMTKNPT(
-                atoms,
-                timestep=dt,
-                temperature_K=md_params['temperature'],
-                pressure_au=target_pressure_pa,
-                tdamp=tdamp_fs,
-                pdamp=pdamp_fs
-            )
-            log_queue.put(
-                f"✓ NPT-MTK Isotropic initialized: P={md_params.get('target_pressure_gpa', 0)} GPa, tdamp={md_params.get('taut', 100)} fs, pdamp={md_params.get('taup', 1000)} fs")
-
-        elif ensemble == "NPT (MTK Full)":
-            if not NPT_MTK_FULL_AVAILABLE:
-                raise ImportError("MTK Full NPT not available")
-
-            target_pressure_pa = md_params.get('target_pressure_gpa', 0.0) * units.GPa
-            tdamp_fs = md_params.get('taut', 100.0) * units.fs
-            pdamp_fs = md_params.get('taup', 1000.0) * units.fs
-            coupling_type = md_params.get('pressure_coupling_type', 'full_anisotropic')
-
-            if coupling_type == "full_anisotropic":
-                # Full cell flexibility - all components can change
-                md_object = MTKNPT(
-                    atoms,
-                    timestep=dt,
-                    temperature_K=md_params['temperature'],
-                    pressure_au=target_pressure_pa,
-                    tdamp=tdamp_fs,
-                    pdamp=pdamp_fs
-                )
-                log_queue.put(f"✓ NPT-MTK Full (anisotropic) initialized: Full cell flexibility")
-            elif coupling_type == "semi_isotropic":
-                # Semi-isotropic: constrain shear components
-                md_object = MTKNPT(
-                    atoms,
-                    timestep=dt,
-                    temperature_K=md_params['temperature'],
-                    pressure_au=target_pressure_pa,
-                    tdamp=tdamp_fs,
-                    pdamp=pdamp_fs,
-                    mask=np.array([1, 1, 1, 0, 0, 0])  # Allow normal stresses, prevent shear
-                )
-                log_queue.put(f"✓ NPT-MTK Full (semi-isotropic) initialized: Shear components constrained")
-
-        elif ensemble == "NPT (BAOAB Langevin)":
-            if not NPT_BAOAB_AVAILABLE:
-                raise ImportError("BAOAB Langevin NPT not available")
-
-            target_pressure_pa = md_params.get('target_pressure_gpa', 0.0) * units.GPa
-            friction_coefficient = md_params.get('friction', 0.02) / units.fs
-
-            md_object = LangevinBAOAB(
-                atoms,
-                timestep=dt,
-                temperature_K=md_params['temperature'],
-                friction=friction_coefficient,
-                pressure_au=target_pressure_pa,
-                compressibility_au=4.57e-5,  # Default compressibility
-                ensemble='NPT'
-            )
-            log_queue.put(
-                f"✓ NPT-BAOAB Langevin initialized: P={md_params.get('target_pressure_gpa', 0)} GPa, friction={md_params.get('friction', 0.02)} 1/fs")
-
-        elif "Melchionna" in ensemble:
-            if not NPT_MELCHIONNA_AVAILABLE:
-                raise ImportError("Melchionna NPT not available")
-
-            target_pressure_pa = md_params.get('target_pressure_gpa', 0.0) * units.GPa
-            taut_fs = md_params.get('taut', 100.0) * units.fs
-            taup_fs = md_params.get('taup', 1000.0) * units.fs
-
-            md_object = MelchionnaNPT(
-                atoms,
-                timestep=dt,
-                temperature_K=md_params['temperature'],
-                externalstress=target_pressure_pa,
-                ttime=taut_fs,
-                pfactor=taup_fs ** 2 * 140.0 * units.GPa  # pfactor calculation
-            )
-            log_queue.put(f"⚠️ NPT-Melchionna initialized (deprecated): Use with caution!")
-
+            log("  Maxwell-Boltzmann velocities set, centre-of-mass motion removed")
         else:
-            raise ValueError(f"Unknown ensemble: {ensemble}")
+            log("  Maxwell-Boltzmann velocities set")
+    else:
+        log(f"  Continuing with the current velocities (T = {atoms.get_temperature():.1f} K)")
 
-        # Setup logger
-        logger = MDTrajectoryLogger(log_queue, structure_name, md_params)
-        logger.set_md_object(md_object)
+    md_object = build_md_integrator(atoms, md_params, log)
 
-        # Attach logger
-        md_object.attach(logger, interval=1)
+    logger = MDTrajectoryLogger(log_queue, label, md_params)
+    logger.set_md_object(md_object)
+    md_object.attach(logger, interval=1)
+    for observer in extra_observers:
+        md_object.attach(observer, interval=1)
 
-        # Run simulation
-        log_queue.put(f"Running MD simulation ({md_params['n_steps']} steps)...")
-        start_time = time.time()
+    def _check_stop():
+        if stop_event is not None and stop_event.is_set():
+            raise _MDStopped()
+    md_object.attach(_check_stop, interval=1)
 
+    try:
+        import torch
+        if torch.cuda.is_available():
+            md_object.attach(torch.cuda.empty_cache, interval=10)
+    except Exception:
+        pass
+
+    try:
         md_object.run(md_params['n_steps'])
+        return logger, False
+    except _MDStopped:
+        log(f"⏹️ MD stopped by the user at step {md_object.nsteps}")
+        return logger, True
 
-        end_time = time.time()
-        elapsed = end_time - start_time
 
-        # Final properties
-        final_energy = atoms.get_potential_energy()
-        final_temp = atoms.get_temperature()
+def run_md_simulation(atoms, calculator, md_params, log_queue, structure_name,
+                      stop_event=None):
+    """Run MD inside the app: optional NPT pre-equilibration, then the
+    production run. Same integrators and parameters as the generated script.
 
+    Returns a dict; 'success' is True also for a run stopped by the user (the
+    frames recorded up to that point are kept, 'stopped' is set).
+    """
+    import traceback
+    log = log_queue.put
+    try:
+        if md_params.get('use_fairchem'):
+            raise ValueError(
+                "The hand-typed Fairchem (UMA) override runs in generated scripts only. "
+                "Untick it to run with the model selected in the sidebar, or generate "
+                "the MD script.")
+
+        atoms = atoms.copy()   # keeps atoms.info (charge / spin metadata)
+        atoms.calc = calculator
+        log(f"Starting MD for {structure_name}")
         try:
-            final_stress = atoms.get_stress(voigt=True)
-            final_pressure = -np.mean(final_stress[:3]) / units.GPa
-        except:
-            final_pressure = None
+            log(f"  Initial potential energy: {atoms.get_potential_energy():.6f} eV")
+        except Exception as e:
+            log(f"  ⚠️ Could not compute the initial energy: {e}")
 
-        log_queue.put(f"✓ MD simulation completed in {elapsed:.2f} seconds")
-        log_queue.put(f"  Final energy: {final_energy:.6f} eV")
-        log_queue.put(f"  Final temperature: {final_temp:.2f} K")
-        if final_pressure is not None:
-            log_queue.put(f"  Final pressure: {final_pressure:.4f} GPa")
+        start_time = time.time()
+        pre_logger = None
+        init_velocities = True
+        pre_ns = _pre_npt_helpers()
 
-        simulation_time_ps = md_params['n_steps'] * md_params['timestep'] / 1000.0
+        if pre_ns['pre_npt_enabled'](md_params):
+            pre = md_params['pre_npt']
+            stage = pre_ns['pre_npt_stage_params'](md_params)
+            log(f"=== Stage 1/2: NPT pre-equilibration — {stage['ensemble']}, "
+                f"{stage['n_steps']} steps, P = {stage.get('target_pressure_gpa', 0.0)} GPa ===")
+            v0 = atoms.get_volume()
+            averager = None
+            if pre.get('start_from') == "average":
+                averager = pre_ns['PreNPTAverager'](
+                    atoms, stage['n_steps'], pre.get('average_fraction', 0.5),
+                    md_params.get('log_interval', 10))
+            pre_logger, stopped = _run_md_stage(
+                atoms, stage, log_queue, f"{structure_name} (NPT pre-eq.)", stop_event,
+                extra_observers=[averager] if averager else [])
+            if stopped:
+                return _md_result(atoms, md_params, structure_name, pre_logger, None,
+                                  start_time, stopped=True)
+            init_velocities = False
+            if averager is not None:
+                averaged = averager.averaged_atoms()
+                if averaged is None:
+                    log("  ⚠️ No NPT frames collected for the average; starting from the last NPT step.")
+                else:
+                    averaged.calc = calculator
+                    atoms = averaged
+                    init_velocities = True
+                    log(f"  Averaged {len(averager.frac)} NPT frames "
+                        f"(last {100 * pre.get('average_fraction', 0.5):.0f}% of the stage)")
+            a, b, c, al, be, ga = atoms.cell.cellpar()
+            v1 = atoms.get_volume()
+            log(f"  Start structure: a={a:.4f} b={b:.4f} c={c:.4f} Å, "
+                f"α={al:.2f} β={be:.2f} γ={ga:.2f}°, V={v1:.3f} Å³ "
+                f"({100 * (v1 / v0 - 1):+.2f}% vs input)")
+            log(f"=== Stage 2/2: {md_params['ensemble']} ===")
 
-        return {
-            'success': True,
-            'trajectory_data': logger.trajectory_data,
-            'final_atoms': atoms,
-            'final_energy': final_energy,
-            'final_temperature': final_temp,
-            'final_pressure': final_pressure,
-            'total_steps_run': md_params['n_steps'],
-            'simulation_time_ps': simulation_time_ps,
-            'elapsed_time_seconds': elapsed,
-            'md_params': md_params
-        }
+        logger, stopped = _run_md_stage(atoms, md_params, log_queue, structure_name,
+                                        stop_event, init_velocities=init_velocities)
+        return _md_result(atoms, md_params, structure_name, pre_logger, logger,
+                          start_time, stopped=stopped)
 
     except Exception as e:
-        import traceback
-        error_msg = f"❌ MD simulation failed for {structure_name}: {str(e)}"
-        log_queue.put(error_msg)
-        log_queue.put(f"Traceback: {traceback.format_exc()}")
-        return {
-            'success': False,
-            'error': str(e),
-            'traceback': traceback.format_exc()
-        }
+        log(f"❌ MD simulation failed for {structure_name}: {e}")
+        log(f"Traceback: {traceback.format_exc()}")
+        return {'success': False, 'error': str(e), 'traceback': traceback.format_exc()}
+
+
+def _md_result(atoms, md_params, structure_name, pre_logger, logger, start_time, stopped):
+    log_main = logger or pre_logger
+    elapsed = time.time() - start_time
+    final_energy = atoms.get_potential_energy()
+    final_temp = atoms.get_temperature()
+    try:
+        final_pressure = -np.mean(atoms.get_stress(voigt=True)[:3]) / units.GPa
+    except Exception:
+        final_pressure = None
+    # ASE's own counter: the observers are also called once before step 1.
+    steps_run = log_main.md_object.nsteps if log_main else 0
+    return {
+        'success': True,
+        'stopped': stopped,
+        'trajectory_data': logger.trajectory_data if logger else [],
+        'pre_npt_trajectory_data': pre_logger.trajectory_data if pre_logger else [],
+        'symbols': atoms.get_chemical_symbols(),
+        'final_atoms': atoms,
+        'final_energy': final_energy,
+        'final_temperature': final_temp,
+        'final_pressure': final_pressure,
+        'total_steps_run': steps_run if logger else 0,
+        'simulation_time_ps': (steps_run if logger else 0) * md_params['timestep'] / 1000.0,
+        'elapsed_time_seconds': elapsed,
+        'md_params': md_params,
+    }
 
 
 def create_md_trajectory_xyz(trajectory_data, structure_name, md_params, element_symbols=None):

@@ -1,6 +1,6 @@
 # uMLIP-Interactive: GUI for running simulations with universal machine learning interatomic potentials (uMLIPs)
 
-uMLIP-Interactive is an online and local tool for uMLIP calculations: compute energies, geometry optimization, phonons, elastic constants, equation of state (EOS), molecular dynamics (MD) and nudged elastic band (NEB) with universal machine-learning interatomic potentials (foundation models such as MACE, UMA, Orb, SevenNet, MatterSim, GRACE, CHGNet, NequIP, Allegro, Nequix, UPET, DPA, ALIGNN-FF, Prophet), without writing code. Try it online at https://umlip-interactive.streamlit.app.
+uMLIP-Interactive is an online and local tool for uMLIP calculations: compute energies, geometry optimization, phonons, elastic constants, equation of state (EOS), molecular dynamics (MD) and nudged elastic band (NEB) with universal machine-learning interatomic potentials (foundation models such as MACE, UMA, Orb, SevenNet, MatterSim, GRACE, CHGNet, NequIP, Allegro, Nequix, UPET, DPA, ALIGNN-FF, Prophet, HyFF), without writing code. Try it online at https://umlip-interactive.streamlit.app.
 
 Run or generate input script for basic molecular dynamics/static simulations:
 - **Single-point energy**
@@ -10,12 +10,12 @@ Run or generate input script for basic molecular dynamics/static simulations:
 - **Birch-Murnaghan EOS**  
 - **Phonons**
 - **Genetic algorithm for finding energetically favorible atomic site configurations of substitutes/vacancies**
-- **Basic MD simulations (NVE, NVT, NPT)** (with generated Python script)  
+- **Basic MD simulations (NVE, NVT, NPT)** (in the interface, or with generated Python script for long runs)  
 - **Nudge elastic band (NEB) calculations** (with generated Python script)  
 - **Energy grid scan** (with generated Python script)
 - **Additional post-processing scripts** (average powder diffraction pattern, average structure from .xyz trajectory)  
 
-**Interactive interface for multiple input structure files** (POSCAR, CIF, LMP, XYZ with lattice) with a **machine learning MACE / CHGNet / Nequix / Allegro / NequIP / SevenNet / Orb-v3 / MatterSim / UPET / GRACE / UMA / DPA / ALIGNN-FF / Prophet interatomic potentials**. It is also possible to generate standalone Python code with the set settings and run the simulations directly in your console. Simply put this script into a folder with your structures and start it. The application also supports **selective dynamics in POSCAR** files, preserving the set constraints for specific atoms.
+**Interactive interface for multiple input structure files** (POSCAR, CIF, LMP, XYZ with lattice) with a **machine learning MACE / CHGNet / Nequix / Allegro / NequIP / SevenNet / Orb-v3 / MatterSim / UPET / GRACE / UMA / DPA / ALIGNN-FF / Prophet / HyFF interatomic potentials**. It is also possible to generate standalone Python code with the set settings and run the simulations directly in your console. Simply put this script into a folder with your structures and start it. The application also supports **selective dynamics in POSCAR** files, preserving the set constraints for specific atoms.
 
 🌐 For **online version** which can be used **to generate standalone python scripts** for selected calculations, please visit: **https://umlip-interactive.streamlit.app**  
 
@@ -54,6 +54,7 @@ Personal recommendation for the **maximum number of atoms** (for energies, geome
 - [DPA (DeePMD-kit)](https://github.com/deepmodeling/deepmd-kit)
 - [ALIGNN-FF](https://github.com/atomgptlab/alignn)
 - [Prophet (Kairos Materials)](https://github.com/kairosmaterial/prophet)
+- [HyFF (Tencent Hunyuan)](https://github.com/Tencent-Hunyuan/Hyra-results/tree/main/AI4Science/hyff) — materials (Mat-Pro/Flash, H–Pu) and molecular (OMol25, H–Bi, with charge/spin) models; runs with the eager engine in FP32, needs its own environment (Linux, Python ≥ 3.12)
 
 
 ---
@@ -100,7 +101,7 @@ Currently, certain u-MLIP does not share compatible versions of certain packages
   8) To update the application, write in the main folder:  
       **git pull**
 
-#### To run simulations with **MatterSim** / **UPET** / **GRACE** / **Nequix** / **Allegro, NequIP** / **SevenNet** / **DPA** / **ALIGNN-FF** / **Prophet** (please pay separated attention to GRACE):  
+#### To run simulations with **MatterSim** / **UPET** / **GRACE** / **Nequix** / **Allegro, NequIP** / **SevenNet** / **DPA** / **ALIGNN-FF** / **Prophet** / **HyFF** (please pay separated attention to GRACE):  
   1) Download updates and prerequisites:  
      **sudo apt update**  
      **sudo apt install -y python3-venv**  
@@ -112,8 +113,9 @@ Currently, certain u-MLIP does not share compatible versions of certain packages
       **python3 -m venv mace_env_2**
   5) Activate the Python virtual environment (before activating, make sure you are inside the mace-md-gui folder):  
       **source mace_env_2/bin/activate**  
-  6) Install all the necessary Python packages (for UPET, use requirements-upet.txt):  
-   **pip install -r requirements-mattersim.txt** (for MatterSim) or **pip install -r requirements-upet.txt** (for UPET)  or **pip install -r requirements-grace.txt && pip install torch==2.8.0** (for GRACE) or **pip install -r requirements-allegro.txt** (for Allegro / NequIP) or **pip install -r requirements-nequix.txt** (for Nequix in its own environment) or **pip install -r requirements-sevennet.txt** (for SevenNet in its own environment) or **pip install -r requirements-uma.txt** (for UMA / fairchem in its own environment — needs Python 3.11–3.13, and the weights are gated on Hugging Face, see the notes inside that file) or **pip install -r requirements-dpa.txt** (for DPA / DeePMD-kit) or **pip install -r requirements-alignn.txt** (for ALIGNN-FF in its own environment) or **pip install -r requirements-prophet.txt** (for Prophet in its own environment)  
+  6) Install all the necessary Python packages (for UPET, use requirements/requirements-upet.txt):  
+   The per-model requirement files are in the **requirements/** folder (run the commands from the repository root; the main **requirements.txt** stays in the root):  
+   **pip install -r requirements/requirements-mattersim.txt** (for MatterSim) or **pip install -r requirements/requirements-upet.txt** (for UPET)  or **pip install -r requirements/requirements-grace.txt && pip install torch==2.8.0** (for GRACE) or **pip install -r requirements/requirements-allegro.txt** (for Allegro / NequIP) or **pip install -r requirements/requirements-nequix.txt** (for Nequix in its own environment) or **pip install -r requirements/requirements-sevennet.txt** (for SevenNet in its own environment) or **pip install -r requirements/requirements-uma.txt** (for UMA / fairchem in its own environment — needs Python 3.11–3.13, and the weights are gated on Hugging Face, see the notes inside that file) or **pip install -r requirements/requirements-dpa.txt** (for DPA / DeePMD-kit) or **pip install -r requirements/requirements-alignn.txt** (for ALIGNN-FF in its own environment) or **pip install -r requirements/requirements-prophet.txt** (for Prophet in its own environment) or **pip install -r requirements/requirements-hyff.txt** (for HyFF in its own environment, Linux, Python ≥ 3.12)  
   7) Run the app (always before running it, make sure to activate its Python virtual environment (Step 4a):  
       **streamlit run app.py**
   8) To update the application, write in the main folder:  

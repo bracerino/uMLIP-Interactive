@@ -17,6 +17,7 @@ import plotly.express as px
 import plotly.graph_objects as go
 import numpy as np
 import threading
+import copy
 import queue
 import time
 import io
@@ -156,6 +157,11 @@ from helpers.prophet_models import (
     is_prophet_model, build_prophet_calculator, prophet_is_spin_model,
     set_active_prophet_spins, get_active_prophet_spins, describe_prophet_spins,
 )
+from helpers.hyff_models import (
+    HYFF_FAMILY_NAME, HYFF_MODELS, HYFF_ENV_SETUP, HYFF_PIP,
+    is_hyff_model, build_hyff_calculator, hyff_is_molecular,
+    set_active_hyff_settings, get_active_hyff_settings,
+)
 from helpers.umof_models import (
     UMOF_MODELS, is_umof_model, build_umof_calculator, umof_checkpoint_name,
 )
@@ -271,6 +277,12 @@ try:
     PROPHET_AVAILABLE = True
 except ImportError:
     PROPHET_AVAILABLE = False
+
+try:
+    import hyff.calculator  # noqa: F401
+    HYFF_AVAILABLE = True
+except Exception:  # ImportError, or a CUDA/triton stack that fails on import
+    HYFF_AVAILABLE = False
 
 try:
     from pet_mad.calculator import PETMADCalculator
@@ -3179,6 +3191,7 @@ MODEL_FAMILIES = {
     DPA_FAMILY_NAME: DPA_MODELS,
     ALIGNN_FAMILY_NAME: ALIGNN_MODELS,
     PROPHET_FAMILY_NAME: PROPHET_MODELS,
+    HYFF_FAMILY_NAME: HYFF_MODELS,
 }
 
 # Which model a family opens on when it is selected. Keyed on the model id
@@ -3194,6 +3207,7 @@ FAMILY_DEFAULT_MODEL = {
     "GRACE":          "GRACE-2L-OMAT-medium-ft-AM",
     "MatterSim":      "mattersim-5m",
     "UPET / PET-MAD": "upet:pet-mad-s:1.5.0",
+    HYFF_FAMILY_NAME: "hyff:mat-pro",
 }
 
 # Flat dict kept for backward compatibility (script generation, etc.)
@@ -3272,6 +3286,7 @@ FAMILY_ENV_SETUP = {
     DPA_FAMILY_NAME: DPA_ENV_SETUP,
     ALIGNN_FAMILY_NAME: ALIGNN_ENV_SETUP,
     PROPHET_FAMILY_NAME: PROPHET_ENV_SETUP,
+    HYFF_FAMILY_NAME: HYFF_ENV_SETUP,
 }
 
 
@@ -3419,6 +3434,8 @@ def check_mace_compatibility(structure, selected_model_key="MACE-MP-0 (medium) -
 
 
 def get_model_type_from_selection(selected_model_name):
+    if selected_model_name in HYFF_MODELS:
+        return "HyFF", "Tencent Hunyuan force field (materials: H-Pu, molecules: H-Bi)"
     if "OFF" in selected_model_name:
         return "MACE-OFF", "Organic molecules (H, C, N, O, F, P, S, Cl, Br, I)"
     elif "SevenNet" in selected_model_name:
@@ -3909,7 +3926,7 @@ def run_mace_calculation(structure_data, calc_type, model_size, device, optimiza
                          polar_settings=None, eos_params=None, custom_sevennet_path=None,
                          custom_grace_path=None, custom_mace_path=None,
                          mace_enable_cueq=False, sevennet_enable_cueq=False,
-                         nequip_accel=None):
+                         nequip_accel=None, md_params=None):
     import time
     eos_b0_collected = []  # bulk moduli (GPa) from successful Birch-Murnaghan fits
     try:
@@ -3952,6 +3969,7 @@ def run_mace_calculation(structure_data, calc_type, model_size, device, optimiza
         is_dpa = is_dpa_model(selected_model, model_size)
         is_alignn = is_alignn_model(selected_model, model_size)
         is_prophet = is_prophet_model(selected_model, model_size)
+        is_hyff = is_hyff_model(selected_model, model_size)
         is_umof = is_umof_model(selected_model, model_size)
 
         #GRACE
@@ -3968,7 +3986,7 @@ def run_mace_calculation(structure_data, calc_type, model_size, device, optimiza
         if is_dpa:
             # DPA runs in-process only when the app itself was started from an
             # environment carrying deepmd-kit and its pinned torch (see
-            # requirements-dpa.txt). That is a supported setup, so try it
+            # requirements/requirements-dpa.txt). That is a supported setup, so try it
             # rather than refusing outright, and say what is wrong on failure.
             log_queue.put("Setting up DPA (DeePMD-kit) calculator...")
             if dpa_is_noncommercial(model_size):
@@ -3988,7 +4006,7 @@ def run_mace_calculation(structure_data, calc_type, model_size, device, optimiza
                 )
                 log_queue.put(
                     "   Either run the app from a DPA environment "
-                    "(pip install -r requirements-dpa.txt), or generate a standalone "
+                    "(pip install -r requirements/requirements-dpa.txt), or generate a standalone "
                     "script and run it there."
                 )
                 log_queue.put("CALCULATION_FINISHED")
@@ -4197,8 +4215,25 @@ def run_mace_calculation(structure_data, calc_type, model_size, device, optimiza
                 log_queue.put(f"❌ Prophet initialization failed: {e}")
                 log_queue.put(
                     "   Either run the app from a Prophet environment "
-                    "(pip install -r requirements-prophet.txt), or generate a "
+                    "(pip install -r requirements/requirements-prophet.txt), or generate a "
                     "standalone script and run it there.")
+                return
+        elif is_hyff:
+            log_queue.put("Setting up HyFF (Tencent Hunyuan) calculator...")
+            try:
+                calculator = build_hyff_calculator(
+                    model_size, device=device, log=log_queue.put)
+                log_queue.put("✅ HyFF calculator initialized successfully")
+                if dtype == "float64":
+                    log_queue.put("   ℹ️ HyFF runs in FP32; the float64 setting does not apply.")
+            except Exception as e:
+                log_queue.put(f"❌ HyFF initialization failed: {e}")
+                log_queue.put(
+                    "   Either run the app from a HyFF environment "
+                    "(pip install -r requirements/requirements-hyff.txt), or generate a "
+                    "standalone script and run it there.")
+                log_queue.put(f"   Install: {HYFF_PIP}")
+                log_queue.put("CALCULATION_FINISHED")
                 return
         elif is_alignn:
             log_queue.put("Setting up ALIGNN-FF calculator...")
@@ -4210,7 +4245,7 @@ def run_mace_calculation(structure_data, calc_type, model_size, device, optimiza
                 log_queue.put(f"❌ ALIGNN-FF initialization failed: {e}")
                 log_queue.put(
                     "   Either run the app from an ALIGNN environment "
-                    "(pip install -r requirements-alignn.txt), or generate a "
+                    "(pip install -r requirements/requirements-alignn.txt), or generate a "
                     "standalone script and run it there.")
                 return
         elif is_orb:
@@ -5490,7 +5525,8 @@ def run_mace_calculation(structure_data, calc_type, model_size, device, optimiza
                         log_queue.put(f"Starting molecular dynamics simulation for {name}")
 
                         # Run MD simulation
-                        md_results = run_md_simulation(atoms, calculator, md_params, log_queue, name)
+                        md_results = run_md_simulation(atoms, calculator, md_params, log_queue, name,
+                                                       stop_event=stop_event)
 
                         if md_results['success']:
                             energy = md_results['final_energy']
@@ -5498,7 +5534,10 @@ def run_mace_calculation(structure_data, calc_type, model_size, device, optimiza
                             final_atoms_object = md_results['final_atoms']
                             final_structure = ase_to_pymatgen_wrapped(final_atoms_object)
 
-                            log_queue.put(f"✅ MD simulation completed for {name}")
+                            if md_results.get('stopped'):
+                                log_queue.put(f"⏹️ MD for {name} stopped; the frames recorded so far are kept")
+                            else:
+                                log_queue.put(f"✅ MD simulation completed for {name}")
                         else:
                             log_queue.put(f"❌ MD simulation failed for {name}")
                             energy = None
@@ -5846,7 +5885,7 @@ with colx1:
             padding: 4px 11px;
             border-radius: 10px;
         ">
-            v0.14.5 · 11/15/2026
+            v0.14.6 · 12/05/2026
         </span>
     </div>
     """, unsafe_allow_html=True)
@@ -6082,6 +6121,30 @@ with st.sidebar:
             set_active_dpa_settings(None)
     else:
         set_active_dpa_settings(None)
+
+    # HyFF molecular (OMol25) models take a total charge and spin multiplicity;
+    # the materials models do not, so the inputs are shown only for the former.
+    if is_hyff_model(selected_model, model_size) and hyff_is_molecular(model_size):
+        _hyff_saved = get_active_hyff_settings()
+        st.markdown("---")
+        st.markdown("### ⚡ HyFF charge / spin")
+        _c1, _c2 = st.columns(2)
+        with _c1:
+            _hyff_charge = st.number_input(
+                "Total charge", value=int(_hyff_saved["charge"]), step=1,
+                min_value=-10, max_value=10, key="hyff_charge",
+                help="Net charge of the whole system, in units of e.")
+        with _c2:
+            _hyff_mult = st.number_input(
+                "Spin multiplicity", value=int(_hyff_saved["multiplicity"]), step=1,
+                min_value=1, max_value=11, key="hyff_multiplicity",
+                help="2S+1: 1 = closed shell, 2 = doublet, 3 = triplet, ... "
+                     "atoms.info['charge'] / ['multiplicity'] in an extxyz file "
+                     "override these per structure.")
+        set_active_hyff_settings({"charge": int(_hyff_charge),
+                                  "multiplicity": int(_hyff_mult)})
+    else:
+        set_active_hyff_settings(None)
 
     # ------------------------------------------------------------------
     # Prophet-Spin: the energy is E(R, M), so the magnetic configuration is
@@ -6437,6 +6500,7 @@ with st.sidebar:
             "UMA (fairchem)": UMA_AVAILABLE,
             "ALIGNN-FF": ALIGNN_AVAILABLE,
             "Prophet (Kairos)": PROPHET_AVAILABLE,
+            "HyFF": HYFF_AVAILABLE,
         }
         available = [name for name, ok in availability.items() if ok]
         not_available = [name for name, ok in availability.items() if not ok]
@@ -6542,7 +6606,7 @@ with st.sidebar:
                 "Runs SevenNet with the cuEquivariance CUDA kernels — same model "
                 "and weights, only faster. Without it SevenNet warns that no "
                 "tensor product accelerator is enabled and falls back to plain "
-                "e3nn. Installed via requirements-sevennet.txt; if it is missing, "
+                "e3nn. Installed via requirements/requirements-sevennet.txt; if it is missing, "
                 "the run stops with an error instead of silently continuing "
                 "without acceleration."
             ),
@@ -9682,7 +9746,6 @@ with tab_st:
                     unsafe_allow_html=True
                 )
     external_only = calc_type in [
-        "Molecular Dynamics",
         "Finite-T Elastic Properties",
         "NEB Calculation",
         "Virtual Tensile Test",
@@ -9730,7 +9793,7 @@ with tab_st:
         st.info(
             f"`{selected_model}` is script-only. Configure the calculation as "
             f"usual, generate the script below, then run it in an environment "
-            f"built from `requirements-uma.txt`. First run downloads the "
+            f"built from `requirements/requirements-uma.txt`. First run downloads the "
             f"checkpoint from [{uma_repo_id(model_size)}]"
             f"(https://huggingface.co/{uma_repo_id(model_size)}) — accept that "
             f"repo's licence first, or it returns 403."
@@ -9822,15 +9885,20 @@ with tab_st:
                 "📝 Generate Python Script (automatically creates structures from the uploaded ones)"
                 + (" — disabled online (no upload)" if ONLINE_MODE else ""),
                 type="tertiary",
-                disabled=ONLINE_MODE or external_only or len(st.session_state.structures) == 0,
+                # MD scripts come from the MD panel's own generator (first tab).
+                disabled=ONLINE_MODE or external_only or calc_type == "Molecular Dynamics"
+                         or len(st.session_state.structures) == 0,
             )
 
         with col3:
             but_local_script = st.button(
                 "📂 Generate Python Script (Will use POSCAR/CIF files in the same folder where the script will be placed)",
                 type="secondary",
-                disabled=external_only,
+                disabled=external_only or calc_type == "Molecular Dynamics",
             )
+        if calc_type == "Molecular Dynamics":
+            st.caption("📝 The standalone MD script is generated in the **Molecular Dynamics** "
+                       "panel of the first tab (**Generate MD Python Script**).")
 
         if len(st.session_state.structures) > 0 and not st.session_state.structures_locked:
             st.warning("🔒 Please lock your structures before starting calculation to prevent accidental changes.")
@@ -10174,7 +10242,11 @@ with tab_st:
                       custom_mace_path if is_custom_mace else None,
                       st.session_state.get('mace_config', {}).get('enable_cueq', False),
                       st.session_state.get('sevennet_config', {}).get('enable_cueq', False),
-                      st.session_state.get('nequip_config', {}).get('accel'),)
+                      st.session_state.get('nequip_config', {}).get('accel'),),
+                # A frozen copy: settings edited while MD runs do not leak into
+                # the structures that are still queued.
+                kwargs={'md_params': (copy.deepcopy(md_params)
+                                      if calc_type == "Molecular Dynamics" else None)},
             )
             thread.start()
             st.rerun()
@@ -10677,10 +10749,88 @@ def get_atomic_concentrations_from_structure(structure):
     return concentrations
 
 
+def render_md_results_tab(results):
+    """Results of in-app Molecular Dynamics runs: summary, plots, downloads."""
+    st.header("Molecular Dynamics Results")
+    md_list = [r for r in results
+               if r.get('calc_type') == 'Molecular Dynamics' and r.get('md_results')]
+    if not md_list:
+        st.info("No molecular dynamics results yet. Choose **Molecular Dynamics** as the "
+                "calculation type and start the calculation.")
+        return
+
+    names = [r['name'] for r in md_list]
+    sel = (st.selectbox("Structure", names, key="md_results_structure")
+           if len(names) > 1 else names[0])
+    res = next(r for r in md_list if r['name'] == sel)
+    md = res['md_results']
+    mp = md['md_params']
+    ens = mp['ensemble']
+
+    if md.get('stopped'):
+        st.warning("⏹️ This run was stopped before the end; the results cover the "
+                   "frames recorded up to that point.")
+    pre_traj = md.get('pre_npt_trajectory_data') or []
+    if pre_traj:
+        st.caption(f"Preceded by an NPT pre-equilibration ({mp['pre_npt'].get('ensemble')}, "
+                   f"{mp['pre_npt'].get('n_steps')} steps).")
+
+    c1, c2, c3, c4, c5 = st.columns(5)
+    c1.metric("Steps run", f"{md['total_steps_run']:,}")
+    c2.metric("Simulated time (ps)", f"{md['simulation_time_ps']:.3f}")
+    c3.metric("Final T (K)", f"{md['final_temperature']:.1f}")
+    c4.metric("Final E_pot (eV)", f"{md['final_energy']:.4f}")
+    c5.metric("Final P (GPa)",
+              f"{md['final_pressure']:.3f}" if md.get('final_pressure') is not None else "—")
+    st.caption(f"{ens} · T = {mp['temperature']} K · Δt = {mp['timestep']} fs · "
+               f"wall time {md['elapsed_time_seconds']:.1f} s · frames stored every "
+               f"{mp.get('traj_interval', 100)} steps")
+
+    traj = md.get('trajectory_data') or []
+    if len(traj) < 2:
+        st.info("Fewer than two trajectory frames were stored, so there is nothing to "
+                "plot. Lower the trajectory save interval for shorter runs.")
+    else:
+        fig_main, fig_p, fig_cons = create_md_analysis_plots(traj, mp)
+        for i, fig in enumerate((fig_main, fig_p, fig_cons)):
+            if fig is not None:
+                st.plotly_chart(fig, width="stretch", key=f"md_fig_{sel}_{i}")
+        if "NPT" in ens:
+            fig_npt = create_npt_analysis_plots(traj, mp)
+            if fig_npt is not None:
+                st.plotly_chart(fig_npt, width="stretch", key=f"md_fig_npt_{sel}")
+    if len(pre_traj) >= 2:
+        with st.expander("NPT pre-equilibration stage"):
+            pre_fig = create_npt_analysis_plots(pre_traj, mp)
+            if pre_fig is not None:
+                st.plotly_chart(pre_fig, width="stretch", key=f"md_fig_pre_{sel}")
+
+    base = os.path.splitext(sel)[0]
+    d1, d2, d3 = st.columns(3)
+    if traj:
+        xyz = create_md_trajectory_xyz(traj, sel, mp, md.get('symbols'))
+        d1.download_button("📥 Trajectory (.xyz)", xyz, file_name=f"md_{base}.xyz",
+                           mime="text/plain", key=f"md_dl_xyz_{sel}")
+    export_src = dict(md, md_params={k: v for k, v in mp.items() if k != 'fairchem_key'})
+    summary = export_md_results(export_src, sel)
+    if summary:
+        d2.download_button("📥 Summary (.json)", summary, file_name=f"md_{base}_summary.json",
+                           mime="application/json", key=f"md_dl_json_{sel}")
+    try:
+        from io import StringIO
+        buf = StringIO()
+        write(buf, md['final_atoms'], format='vasp', direct=True)
+        d3.download_button("📥 Final structure (POSCAR)", buf.getvalue(),
+                           file_name=f"md_{base}_final.vasp", mime="text/plain",
+                           key=f"md_dl_poscar_{sel}")
+    except Exception as e:
+        d3.caption(f"Final structure not available: {e}")
+
+
 with tab3:
     st.header("Results & Analysis")
     if st.session_state.results:
-        results_tab1, results_tab2, results_tab3, results_tab4, results_tab_eos, results_tab6, results_NEB, results_tab5, = st.tabs(["📊 Energies",
+        results_tab1, results_tab2, results_tab3, results_tab4, results_tab_eos, results_tab6, results_NEB, results_MD, results_tab5, = st.tabs(["📊 Energies",
                                                                                                        "🔧 Geometry Optimization Details",
                                                                                                        "Elastic properties",
                                                                                                        "Phonons",
@@ -10688,11 +10838,15 @@ with tab3:
 
                                                                                                        "🧬 GA Optimization",
                                                                                                        "NEB Calculations",
+                                                                                                       "🌡️ Molecular Dynamics",
                                                                                                        "⏱️ Computation times"])
     else:
         st.info("Please start some calculation first.")
 
     if st.session_state.results:
+
+        with results_MD:
+            render_md_results_tab(st.session_state.results)
 
         with results_NEB:
             st.header("NEB Calculation Results")

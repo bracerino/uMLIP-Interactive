@@ -149,7 +149,7 @@ UMA_ENV_SETUP = {
     "note": (
         "fairchem-core needs Python 3.11–3.14 and pins torch~=2.13 (every "
         "other family here is on torch 2.8), so it wants "
-        "its own environment — locally, `pip install -r requirements-uma.txt` "
+        "its own environment — locally, `pip install -r requirements/requirements-uma.txt` "
         "does the whole thing. The weights are gated: request access to the "
         "Hugging Face repo named in the sidebar for the checkpoint you picked, "
         "then either run `hf auth login` or export HF_TOKEN=<your token>."
@@ -505,7 +505,7 @@ def generate_uma_calculator_code(settings=None, indent="    "):
         '                print("         --index-url https://download.pytorch.org/whl/cu126")',
         '            elif _bt is None:',
         '                print("   → This is a CPU-only torch build. Reinstall from a")',
-        '                print("     CUDA index, e.g. .../whl/cu126 (see requirements-uma.txt).")',
+        '                print("     CUDA index, e.g. .../whl/cu126 (see requirements/requirements-uma.txt).")',
         '        print("   Continuing on CPU — correct, just slower.")',
         '        device = "cpu"',
         '',

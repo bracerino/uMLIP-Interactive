@@ -5,7 +5,7 @@
 #
 #   python3 -m venv prophet_env
 #   source prophet_env/bin/activate   # Windows: prophet_env\Scripts\activate
-#   pip install -r requirements-prophet.txt
+#   pip install -r requirements/requirements-prophet.txt
 #   streamlit run app.py
 #
 # Checkpoints download from huggingface.co/kairosmaterial/prophet on first use

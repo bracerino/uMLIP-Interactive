@@ -424,4 +424,27 @@ def create_citation_info():
                 Weights and data CC BY 4.0.
             </p>
         </div>
+
+        <div class="model-section" style="border-left-color: #0052D9;">
+            <div class="model-title">
+                <span class="model-icon">1️⃣7️⃣</span>
+                <span>HyFF (Tencent Hunyuan)</span>
+            </div>
+            <p style="margin:4px 0 10px 0; color:#2c3e50; font-size:14px;">
+                Force fields for inorganic materials and molecules. Cite the technical
+                report, and the datasets the chosen model is trained on.
+            </p>
+            <div class="link-container">
+                <a href="https://github.com/Tencent-Hunyuan/Hyra-results/blob/main/AI4Science/hyff/paper/HyFF_Technical_Report.pdf" target="_blank" class="citation-link">
+                    <span class="paper-icon"></span> Hyra Team, HyFF: Atomic Foundation Models on the Speed&ndash;Accuracy Frontier, technical report (2026)
+                </a>
+                <a href="https://github.com/Tencent-Hunyuan/Hyra-results/tree/main/AI4Science/hyff" target="_blank" class="github-link">
+                    <span class="github-icon"></span> GitHub
+                </a>
+            </div>
+            <p style="margin:10px 0 0 0; color:#2c3e50; font-size:13px;">
+                Datasets: materials models &mdash; OMat24, MPtrj, sAlex, MDR Phonon PBE;
+                molecular models &mdash; OMol25. Code and weights Apache-2.0.
+            </p>
+        </div>
         """, unsafe_allow_html=True)

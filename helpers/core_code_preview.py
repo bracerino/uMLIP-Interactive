@@ -11,6 +11,7 @@ from helpers.alignn_models import (
 from helpers.prophet_models import (
     is_prophet_model, generate_prophet_calculator_code,
 )
+from helpers.hyff_models import is_hyff_model, generate_hyff_calculator_code
 from helpers.umof_models import (
     is_umof_model, generate_umof_calculator_code,
 )
@@ -167,6 +168,9 @@ def _calculator_snippet(selected_model, model_size, device, dtype,
 
     if is_prophet_model(selected_model, model_size):
         return generate_prophet_calculator_code(model_size, device=device, indent="")
+
+    if is_hyff_model(selected_model, model_size):
+        return generate_hyff_calculator_code(model_size, device=device, indent="")
 
     if is_umof_model(selected_model, model_size):
         return generate_umof_calculator_code(model_size, device=device, dtype=dtype,

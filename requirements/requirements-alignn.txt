@@ -5,7 +5,7 @@
 #
 #   python3 -m venv alignn_env
 #   source alignn_env/bin/activate    # Windows: alignn_env\Scripts\activate
-#   pip install -r requirements-alignn.txt
+#   pip install -r requirements/requirements-alignn.txt
 #   streamlit run app.py
 #
 # Checkpoints download from Figshare on first use and are cached in

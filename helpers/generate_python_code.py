@@ -24,6 +24,7 @@ from helpers.alignn_models import (
 from helpers.prophet_models import (
     is_prophet_model, generate_prophet_calculator_code,
 )
+from helpers.hyff_models import is_hyff_model, generate_hyff_calculator_code
 from helpers.umof_models import (
     is_umof_model, generate_umof_calculator_code,
 )
@@ -52,12 +53,15 @@ _MLIP_PACKAGES = {
     "grace": ("GRACE", "tensorpotential.calculator.foundation_models", "pip install tensorpotential"),
     "uma": ("UMA", "fairchem.core", "pip install fairchem-core"),
     "dpa": ("DPA", "deepmd.calculator",
-            "pip install deepmd-kit  (needs its own env, see requirements-dpa.txt)"),
+            "pip install deepmd-kit  (needs its own env, see requirements/requirements-dpa.txt)"),
     "alignn": ("ALIGNN-FF", "alignn.ff.ff",
-               "pip install alignn  (see requirements-alignn.txt)"),
+               "pip install alignn  (see requirements/requirements-alignn.txt)"),
     "prophet": ("Prophet (Kairos)", "prophet",
                 "pip install 'prophet-mlip @ git+https://github.com/kairosmaterial/prophet.git'"
-                "  (see requirements-prophet.txt)"),
+                "  (see requirements/requirements-prophet.txt)"),
+    "hyff": ("HyFF (Tencent Hunyuan)", "hyff.calculator",
+             "pip install 'hyff[ase] @ git+https://github.com/Tencent-Hunyuan/Hyra-results.git"
+             "#subdirectory=AI4Science/hyff'  (see requirements/requirements-hyff.txt)"),
 }
 
 # Run before the probe. SevenNet checkpoints need slice allow-listed on torch 2.6.
@@ -88,6 +92,8 @@ def _mlip_family(selected_model_key=None, model_size=None, custom_mace_path=None
         return "alignn"
     if is_prophet_model(selected_model_key, model_size):
         return "prophet"
+    if is_hyff_model(selected_model_key, model_size):
+        return "hyff"
     key = selected_model_key or ""
     if "POLAR" in key.upper() or is_custom_mace_model(
             model_size=model_size, selected_model_key=selected_model_key,
@@ -2011,6 +2017,10 @@ def _generate_calculator_setup_code(model_size, device, selected_model_key=None,
     # Prophet: a Hugging Face checkpoint; the spin model also takes magnetic moments.
     if is_prophet_model(selected_model_key, model_size):
         return generate_prophet_calculator_code(model_size, device=device, indent="    ")
+
+    # HyFF: its own ASE calculator, eager engine (many distinct structures per run).
+    if is_hyff_model(selected_model_key, model_size):
+        return generate_hyff_calculator_code(model_size, device=device, indent="    ")
 
     # uMOF: MACE fine-tuned for MOFs, unpacked from a Figshare zip.
     if is_umof_model(selected_model_key, model_size):

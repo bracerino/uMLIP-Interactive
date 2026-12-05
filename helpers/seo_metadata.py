@@ -52,7 +52,7 @@ SEO_KEYWORDS = [
     "MLIP simulation", "molecular dynamics", "MD simulation online",
     "atomistic simulation GUI", "ASE", "MACE", "MACE-MP", "UMA", "fairchem",
     "Orb-v3", "SevenNet", "MatterSim", "CHGNet", "GRACE", "PET-MAD", "NequIP",
-    "Allegro", "Nequix", "UPET", "Prophet", "DPA", "ALIGNN-FF", "phonons", "phonon calculation",
+    "Allegro", "Nequix", "UPET", "Prophet", "HyFF", "DPA", "ALIGNN-FF", "phonons", "phonon calculation",
     "elastic constants", "Birch-Murnaghan equation of state", "geometry optimization",
     "nudged elastic band", "NEB", "metal-organic frameworks", "MOF",
     "materials science", "computational materials science", "DFT alternative",

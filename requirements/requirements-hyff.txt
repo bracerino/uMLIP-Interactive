@@ -1,0 +1,48 @@
+# HyFF environment — HyFF force fields by Tencent Hunyuan (Hyra).
+# https://github.com/Tencent-Hunyuan/Hyra-results/tree/main/AI4Science/hyff
+#
+# HyFF needs a virtual environment of its own: Linux, Python >= 3.12, torch >= 2.7,
+# triton, warp-lang 1.10.1 and nvalchemi-toolkit-ops 0.3.1. It installs from
+# GitHub (no PyPI release).
+#
+#   python3 -m venv hyff_env
+#   source hyff_env/bin/activate
+#   pip install -r requirements/requirements-hyff.txt
+#   streamlit run app.py
+#
+# The pins below are the versions the HyFF authors tested (their constraints.txt:
+# torch 2.7.1, triton 3.3.1, safetensors 0.6.2, warp-lang 1.10.1,
+# nvalchemi-toolkit-ops 0.3.1, ase 3.29.0) with one exception: numpy stays 2.x,
+# because matscipy 1.2.0 needs numpy >= 2 (their numpy 1.26.4 pin cannot be
+# combined with it). Do not add their constraints.txt with -c: pip then refuses
+# to resolve. The default torch 2.7.1 wheel is built for CUDA 12.6 and needs an
+# NVIDIA driver >= 560. Weights download on first use to
+# ~/.cache/hyff/checkpoints (11.9 MB to 4.8 GB depending on the model).
+# CPU works; GPU runs were only tested by the authors on NVIDIA H20.
+# Code and weights: Apache-2.0.
+
+streamlit==1.67.0
+plotly
+# pymatgen 2026.9+ is split into pymatgen + pymatgen-core (core needs Python >= 3.12);
+# it no longer calls monty's deprecated gcd (no 'gcd is deprecated' FutureWarning).
+# Upgrading an env that has pymatgen 2025.x: pip uninstalls the old pymatgen after
+# installing pymatgen-core and deletes files they share ("cannot import name
+# 'Structure' from 'pymatgen.core'"). Afterwards run once:
+#   pip install --force-reinstall --no-deps pymatgen-core==2026.12.3 pymatgen==2026.10.24
+pymatgen==2026.10.24
+pymatgen-core==2026.12.3
+matscipy==1.2.0 # required for ASE 3.26+
+ase==3.29.0
+phonopy==2.41.0
+py3Dmol==2.5.0
+
+psutil
+gputil
+seekpath==2.2.1
+
+torch==2.7.1
+triton==3.3.1
+safetensors==0.6.2
+warp-lang==1.10.1
+nvalchemi-toolkit-ops==0.3.1
+hyff[ase] @ git+https://github.com/Tencent-Hunyuan/Hyra-results.git#subdirectory=AI4Science/hyff

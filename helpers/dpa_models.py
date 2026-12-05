@@ -24,7 +24,7 @@ below:
   * **DeePMD-kit needs its own environment.** The PyPI wheel is compiled
     against a specific torch (3.2.0 → torch 2.11) and refuses to load against
     another one, so it cannot share the app's torch 2.8 environment. See
-    DPA_ENV_SETUP and requirements-dpa.txt.
+    DPA_ENV_SETUP and requirements/requirements-dpa.txt.
 
 Weights come from the ``deepmodelingcommunity`` Hugging Face org and are *not*
 gated — no token, unlike UMA.
@@ -150,7 +150,7 @@ DPA_ENV_SETUP = {
     "note": (
         "the deepmd-kit wheel is compiled against one exact torch (3.2.0 → "
         "torch 2.11) and refuses to load against another, so DPA needs its own "
-        "environment — locally, `pip install -r requirements-dpa.txt` does the "
+        "environment — locally, `pip install -r requirements/requirements-dpa.txt` does the "
         "whole thing. `mpich` and `e3nn` are missing from the wheel's declared "
         "dependencies but are imported by it, and `vesin` + `vesin-torch` build the "
         "neighbor list DPA4 requires. Weights download from Hugging Face on "
