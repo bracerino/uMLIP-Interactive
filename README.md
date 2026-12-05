@@ -54,7 +54,7 @@ Personal recommendation for the **maximum number of atoms** (for energies, geome
 - [DPA (DeePMD-kit)](https://github.com/deepmodeling/deepmd-kit)
 - [ALIGNN-FF](https://github.com/atomgptlab/alignn)
 - [Prophet (Kairos Materials)](https://github.com/kairosmaterial/prophet)
-- [HyFF (Tencent Hunyuan)](https://github.com/Tencent-Hunyuan/Hyra-results/tree/main/AI4Science/hyff) — materials (Mat-Pro/Flash, H–Pu) and molecular (OMol25, H–Bi, with charge/spin) models; runs with the eager engine in FP32, needs its own environment (Linux, Python ≥ 3.12)
+- [HyFF (Tencent Hunyuan)](https://github.com/Tencent-Hunyuan/Hyra-results/tree/main/AI4Science/hyff)
 
 
 ---
@@ -113,9 +113,22 @@ Currently, certain u-MLIP does not share compatible versions of certain packages
       **python3 -m venv mace_env_2**
   5) Activate the Python virtual environment (before activating, make sure you are inside the mace-md-gui folder):  
       **source mace_env_2/bin/activate**  
-  6) Install all the necessary Python packages (for UPET, use requirements/requirements-upet.txt):  
-   The per-model requirement files are in the **requirements/** folder (run the commands from the repository root; the main **requirements.txt** stays in the root):  
-   **pip install -r requirements/requirements-mattersim.txt** (for MatterSim) or **pip install -r requirements/requirements-upet.txt** (for UPET)  or **pip install -r requirements/requirements-grace.txt && pip install torch==2.8.0** (for GRACE) or **pip install -r requirements/requirements-allegro.txt** (for Allegro / NequIP) or **pip install -r requirements/requirements-nequix.txt** (for Nequix in its own environment) or **pip install -r requirements/requirements-sevennet.txt** (for SevenNet in its own environment) or **pip install -r requirements/requirements-uma.txt** (for UMA / fairchem in its own environment — needs Python 3.11–3.13, and the weights are gated on Hugging Face, see the notes inside that file) or **pip install -r requirements/requirements-dpa.txt** (for DPA / DeePMD-kit) or **pip install -r requirements/requirements-alignn.txt** (for ALIGNN-FF in its own environment) or **pip install -r requirements/requirements-prophet.txt** (for Prophet in its own environment) or **pip install -r requirements/requirements-hyff.txt** (for HyFF in its own environment, Linux, Python ≥ 3.12)  
+  6) Install the Python packages for the chosen model (one model per virtual environment; run the command from the mace-md-gui folder, the files are in the **requirements/** folder):  
+
+     | Model | Command | Note |
+     |---|---|---|
+     | MatterSim | **pip install -r requirements/requirements-mattersim.txt** | |
+     | UPET / PET-MAD | **pip install -r requirements/requirements-upet.txt** | |
+     | GRACE | **pip install -r requirements/requirements-grace.txt && pip install torch==2.8.0** | install torch 2.8.0 afterwards |
+     | Allegro / NequIP | **pip install -r requirements/requirements-allegro.txt** | |
+     | Nequix | **pip install -r requirements/requirements-nequix.txt** | |
+     | SevenNet | **pip install -r requirements/requirements-sevennet.txt** | |
+     | UMA (fairchem) | **pip install -r requirements/requirements-uma.txt** | Python 3.11–3.13; weights gated on Hugging Face (see the notes in the file) |
+     | DPA (DeePMD-kit) | **pip install -r requirements/requirements-dpa.txt** | |
+     | ALIGNN-FF | **pip install -r requirements/requirements-alignn.txt** | |
+     | Prophet | **pip install -r requirements/requirements-prophet.txt** | |
+     | HyFF | **pip install -r requirements/requirements-hyff.txt** | Linux, Python ≥ 3.12 |
+
   7) Run the app (always before running it, make sure to activate its Python virtual environment (Step 4a):  
       **streamlit run app.py**
   8) To update the application, write in the main folder:  
