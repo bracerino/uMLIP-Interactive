@@ -25,6 +25,20 @@ from helpers.prophet_models import (
     is_prophet_model, generate_prophet_calculator_code,
 )
 from helpers.hyff_models import is_hyff_model, generate_hyff_calculator_code
+from helpers.nep_models import (
+    is_nep_model, generate_nep_calculator_code,
+    nep_native_relax_supported, generate_gpumd_relax_script,
+)
+
+
+def _nep_native_relax(calc_type, selected_model_key, model_size, optimization_params,
+                      supercell_info):
+    """True when a NEP geometry optimization can run in GPUMD's own minimizer."""
+    if calc_type != "Geometry Optimization" or not is_nep_model(selected_model_key, model_size):
+        return False
+    if supercell_info and supercell_info.get('enabled'):
+        return False
+    return nep_native_relax_supported(optimization_params)[0]
 from helpers.umof_models import (
     is_umof_model, generate_umof_calculator_code,
 )
@@ -94,6 +108,8 @@ def _mlip_family(selected_model_key=None, model_size=None, custom_mace_path=None
         return "prophet"
     if is_hyff_model(selected_model_key, model_size):
         return "hyff"
+    if is_nep_model(selected_model_key, model_size):
+        return "nep"
     key = selected_model_key or ""
     if "POLAR" in key.upper() or is_custom_mace_model(
             model_size=model_size, selected_model_key=selected_model_key,
@@ -129,6 +145,10 @@ def _generate_mlip_imports(selected_model_key=None, model_size=None, custom_mace
 
     if family == "qe":
         return "# Quantum ESPRESSO runs as an external binary; no MLIP package is imported."
+
+    if family == "nep":
+        return ("# NEP models run in GPUMD, an external binary; no MLIP package is imported.\n"
+                "# The calculator setup below checks that the gpumd executable is available.")
 
     if family is not None:
         label, module, hint = _MLIP_PACKAGES[family]
@@ -173,6 +193,11 @@ def generate_python_script(structures, calc_type, model_size, device, dtype, opt
                            custom_sevennet_path=None, custom_grace_path=None,
                            mace_enable_cueq=False, sevennet_enable_cueq=False,
                            nequip_accel=None):
+    # NEP: relaxations GPUMD's minimizer supports run natively in GPUMD.
+    if _nep_native_relax(calc_type, selected_model_key, model_size, optimization_params,
+                         supercell_info):
+        return generate_gpumd_relax_script(optimization_params, model_size,
+                                           structures=structures)
     is_mace_polar = selected_model_key is not None and "POLAR" in selected_model_key.upper()
     is_orbmol = (selected_model_key is not None and "ORBMOL" in selected_model_key.upper()) or \
                 (isinstance(model_size, str) and model_size.lower().startswith("orbmol"))
@@ -357,6 +382,10 @@ def generate_python_script_local_files(calc_type, model_size, device, dtype, opt
     """
     Generate a complete Python script for MACE calculations that reads POSCAR files from the local directory.
     """
+    # NEP: relaxations GPUMD's minimizer supports run natively in GPUMD.
+    if _nep_native_relax(calc_type, selected_model_key, model_size, optimization_params,
+                         supercell_info):
+        return generate_gpumd_relax_script(optimization_params, model_size)
 
     is_mace_polar = selected_model_key is not None and "POLAR" in selected_model_key.upper()
     is_orbmol = (selected_model_key is not None and "ORBMOL" in selected_model_key.upper()) or \
@@ -2021,6 +2050,10 @@ def _generate_calculator_setup_code(model_size, device, selected_model_key=None,
     # HyFF: its own ASE calculator, eager engine (many distinct structures per run).
     if is_hyff_model(selected_model_key, model_size):
         return generate_hyff_calculator_code(model_size, device=device, indent="    ")
+
+    # NEP: GPUMD evaluates the model; one GPUMD single point per call.
+    if is_nep_model(selected_model_key, model_size):
+        return generate_nep_calculator_code(model_size, indent="    ")
 
     # uMOF: MACE fine-tuned for MOFs, unpacked from a Figshare zip.
     if is_umof_model(selected_model_key, model_size):

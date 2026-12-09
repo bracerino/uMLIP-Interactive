@@ -447,4 +447,27 @@ def create_citation_info():
                 molecular models &mdash; OMol25. Code and weights Apache-2.0.
             </p>
         </div>
+
+        <div class="model-section" style="border-left-color: #2E8B57;">
+            <div class="model-title">
+                <span class="model-icon">1️⃣8️⃣</span>
+                <span>NEP (neuroevolution potential) &mdash; run in GPUMD</span>
+            </div>
+            <p style="margin:4px 0 10px 0; color:#2c3e50; font-size:14px;">
+                NEP models are evaluated by GPUMD. Cite GPUMD, and the paper of the NEP
+                model you use (NEP89, UNEP-v1, carbon / silicon models: see the GPUMD
+                potentials list).
+            </p>
+            <div class="link-container">
+                <a href="https://doi.org/10.1063/5.0106617" target="_blank" class="citation-link">
+                    <span class="paper-icon"></span> Fan et al., GPUMD: A package for constructing accurate machine-learned potentials and performing highly efficient atomistic simulations, J. Chem. Phys. 157, 114801 (2022)
+                </a>
+                <a href="https://doi.org/10.1038/s43588-026-01009-6" target="_blank" class="citation-link">
+                    <span class="paper-icon"></span> Liang et al., NEP89: universal neuroevolution potential for inorganic and organic materials across 89 elements, Nat. Comput. Sci. (2026)
+                </a>
+                <a href="https://github.com/brucefan1983/GPUMD/tree/master/potentials/nep" target="_blank" class="github-link">
+                    <span class="github-icon"></span> GPUMD &amp; NEP models
+                </a>
+            </div>
+        </div>
         """, unsafe_allow_html=True)

@@ -1,0 +1,36 @@
+# NEP environment: NEP models (NEP89, UNEP-v1, your own nep.txt) run ONLY in GPUMD,
+# a CUDA program (https://gpumd.org). No torch or MLIP package is needed here;
+# NEP also works from the main environment (requirements.txt) once GPUMD is built.
+#
+# 1) Python environment:
+#      python3 -m venv nep_env && source nep_env/bin/activate
+#      pip install -r requirements/requirements-nep.txt
+#
+# 2) GPUMD (NVIDIA GPU + CUDA toolkit; pip cannot install it):
+#      nvidia-smi --query-gpu=compute_cap --format=csv        # e.g. 8.9 -> sm_89, 12.0 -> sm_120
+#      git clone https://github.com/brucefan1983/GPUMD ~/GPUMD
+#      cd ~/GPUMD/src && make -j CUDA_ARCH=-arch=sm_89 gpumd  # use your GPU's number
+#      echo 'export GPUMD_COMMAND=$HOME/GPUMD/src/gpumd' >> ~/.bashrc && source ~/.bashrc
+#    (or add ~/GPUMD/src to PATH, or type the path into the app's sidebar)
+#
+# 3) streamlit run app.py
+#
+# Pretrained models download on first use to ~/.cache/nep_models (NEP_HOME overrides it).
+# Build GPUMD from the current repository: its model files use a newer header
+# ('format_version') that old GPUMD releases may not read.
+
+streamlit==1.67.0
+plotly
+pymatgen==2025.10.7
+matscipy==1.2.0
+ase==3.29.0
+phonopy==2.41.0
+py3Dmol==2.5.0
+seekpath==2.2.1
+numpy
+pandas
+matplotlib
+scipy
+psutil
+gputil
+setuptools  # gputil imports distutils, which Python >= 3.12 no longer ships

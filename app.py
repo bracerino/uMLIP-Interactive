@@ -3,6 +3,10 @@
 # Anything placed above this line risks pulling TF in before it is configured.
 from helpers.quiet_tensorflow import configure_tf_logging, quiet_stderr
 configure_tf_logging()
+# A NEP-only environment (requirements/requirements-nep.txt) has no torch: NEP
+# runs in GPUMD. A no-op stand-in then covers the torch housekeeping calls.
+# Does nothing when torch is installed.
+from helpers.optional_torch import TORCH_IS_STUB  # noqa: F401
 
 from ase.constraints import FixAtoms, FixCartesian
 import streamlit as st
@@ -162,6 +166,12 @@ from helpers.hyff_models import (
     is_hyff_model, build_hyff_calculator, hyff_is_molecular,
     set_active_hyff_settings, get_active_hyff_settings,
 )
+from helpers.nep_models import (
+    NEP_FAMILY_NAME, NEP_MODELS, NEP_ENV_SETUP, NEP_PRETRAINED,
+    is_nep_model, nep_is_custom, nep_model_id, build_nep_calculator,
+    set_active_nep_settings, get_active_nep_settings,
+    nep_native_relax_supported, generate_gpumd_relax_script, run_gpumd_md_in_app,
+)
 from helpers.umof_models import (
     UMOF_MODELS, is_umof_model, build_umof_calculator, umof_checkpoint_name,
 )
@@ -283,6 +293,18 @@ try:
     HYFF_AVAILABLE = True
 except Exception:  # ImportError, or a CUDA/triton stack that fails on import
     HYFF_AVAILABLE = False
+
+def gpumd_available(command=None):
+    """Whether the GPUMD executable that runs NEP models can be found."""
+    try:
+        from helpers.nep_runtime import resolve_gpumd_command
+        resolve_gpumd_command(command)
+        return True
+    except Exception:
+        return False
+
+
+GPUMD_AVAILABLE = gpumd_available()
 
 try:
     from pet_mad.calculator import PETMADCalculator
@@ -3192,6 +3214,8 @@ MODEL_FAMILIES = {
     ALIGNN_FAMILY_NAME: ALIGNN_MODELS,
     PROPHET_FAMILY_NAME: PROPHET_MODELS,
     HYFF_FAMILY_NAME: HYFF_MODELS,
+    # NEP runs only in GPUMD (external CUDA binary), see helpers/nep_models.py.
+    NEP_FAMILY_NAME: NEP_MODELS,
 }
 
 # Which model a family opens on when it is selected. Keyed on the model id
@@ -3208,6 +3232,7 @@ FAMILY_DEFAULT_MODEL = {
     "MatterSim":      "mattersim-5m",
     "UPET / PET-MAD": "upet:pet-mad-s:1.5.0",
     HYFF_FAMILY_NAME: "hyff:mat-pro",
+    NEP_FAMILY_NAME:  "nep:nep89",
 }
 
 # Flat dict kept for backward compatibility (script generation, etc.)
@@ -3287,6 +3312,7 @@ FAMILY_ENV_SETUP = {
     ALIGNN_FAMILY_NAME: ALIGNN_ENV_SETUP,
     PROPHET_FAMILY_NAME: PROPHET_ENV_SETUP,
     HYFF_FAMILY_NAME: HYFF_ENV_SETUP,
+    NEP_FAMILY_NAME: NEP_ENV_SETUP,
 }
 
 
@@ -3970,6 +3996,7 @@ def run_mace_calculation(structure_data, calc_type, model_size, device, optimiza
         is_alignn = is_alignn_model(selected_model, model_size)
         is_prophet = is_prophet_model(selected_model, model_size)
         is_hyff = is_hyff_model(selected_model, model_size)
+        is_nep = is_nep_model(selected_model, model_size)
         is_umof = is_umof_model(selected_model, model_size)
 
         #GRACE
@@ -4217,6 +4244,20 @@ def run_mace_calculation(structure_data, calc_type, model_size, device, optimiza
                     "   Either run the app from a Prophet environment "
                     "(pip install -r requirements/requirements-prophet.txt), or generate a "
                     "standalone script and run it there.")
+                return
+        elif is_nep:
+            # NEP runs only in GPUMD: no fallback to any other calculator.
+            log_queue.put("Setting up NEP calculator (GPUMD)...")
+            try:
+                calculator = build_nep_calculator(model_size, log=log_queue.put)
+                log_queue.put("✅ NEP calculator initialized (GPUMD)")
+                if calc_type == "Molecular Dynamics":
+                    log_queue.put("   MD runs natively in GPUMD (one run.in per structure)")
+            except Exception as e:
+                log_queue.put(f"❌ NEP initialization failed: {e}")
+                log_queue.put("   NEP models run only in GPUMD. Build it (https://gpumd.org), then put "
+                              "`gpumd` on PATH, set GPUMD_COMMAND, or give its path in the sidebar.")
+                log_queue.put("CALCULATION_FINISHED")
                 return
         elif is_hyff:
             log_queue.put("Setting up HyFF (Tencent Hunyuan) calculator...")
@@ -5525,8 +5566,13 @@ def run_mace_calculation(structure_data, calc_type, model_size, device, optimiza
                         log_queue.put(f"Starting molecular dynamics simulation for {name}")
 
                         # Run MD simulation
-                        md_results = run_md_simulation(atoms, calculator, md_params, log_queue, name,
-                                                       stop_event=stop_event)
+                        if is_nep:
+                            # NEP: the whole trajectory runs inside GPUMD.
+                            md_results = run_gpumd_md_in_app(atoms, model_size, md_params, log_queue,
+                                                             name, stop_event=stop_event)
+                        else:
+                            md_results = run_md_simulation(atoms, calculator, md_params, log_queue, name,
+                                                           stop_event=stop_event)
 
                         if md_results['success']:
                             energy = md_results['final_energy']
@@ -6147,6 +6193,77 @@ with st.sidebar:
         set_active_hyff_settings(None)
 
     # ------------------------------------------------------------------
+    # NEP: the model is a nep.txt file run by GPUMD (external CUDA binary).
+    # No fallback: without a working GPUMD, NEP calculations do not run.
+    # ------------------------------------------------------------------
+    if is_nep_model(selected_model, model_size):
+        from helpers.nep_runtime import nep_model_info as _nep_info_fn
+        from helpers.nep_models import nep_cache_dir as _nep_cache_dir
+        st.markdown("---")
+        st.markdown("### ⚡ NEP / GPUMD")
+        _nep_cmd = st.text_input(
+            "GPUMD executable",
+            value=st.session_state.get("nep_gpumd_command_saved",
+                                       st.session_state.default_settings.get("nep_gpumd_command", "")),
+            placeholder="gpumd  (on PATH, or $GPUMD_COMMAND)",
+            key="nep_gpumd_command_widget",
+            help="Path to the `gpumd` binary. Empty: $GPUMD_COMMAND, then `gpumd` on PATH. "
+                 "The same value goes into the generated scripts (they also honour "
+                 "$GPUMD_COMMAND at run time).")
+        if gpumd_available(_nep_cmd):
+            from helpers.nep_runtime import resolve_gpumd_command as _nep_resolve
+            st.success(f"✅ GPUMD found: `{' '.join(_nep_resolve(_nep_cmd))}`")
+        else:
+            st.error(
+                "❌ GPUMD not found. NEP models run **only** in GPUMD — build it "
+                "(`git clone https://github.com/brucefan1983/GPUMD && cd GPUMD/src && make gpumd`, "
+                "with `-arch=sm_XX` for your GPU) and give its path above. "
+                "Scripts can still be generated and run where GPUMD is installed.")
+
+        _nep_custom_path = ""
+        if nep_is_custom(model_size):
+            _nep_custom_path = st.text_input(
+                "Path to nep.txt",
+                value=st.session_state.get("nep_custom_path_saved", ""),
+                placeholder="/path/to/nep.txt",
+                key="nep_custom_path_widget",
+                help="Your NEP model file. Empty: the generated script uses a single "
+                     "nep*.txt file placed next to it (an explicit path is needed for a "
+                     "run inside the app).")
+            if _nep_custom_path:
+                _p = os.path.expanduser(_nep_custom_path)
+                if os.path.isfile(_p):
+                    try:
+                        _inf = _nep_info_fn(_p)
+                        st.success(f"✅ NEP model: {len(_inf['elements'])} element(s) "
+                                   f"({' '.join(_inf['elements'][:20])}"
+                                   f"{' …' if len(_inf['elements']) > 20 else ''}), "
+                                   f"cutoff {_inf['rc_radial']}/{_inf['rc_angular']} Å")
+                    except Exception as _e:
+                        st.error(f"❌ Not a valid NEP model: {_e}")
+                else:
+                    st.error("❌ File not found at this path")
+            else:
+                st.info("ℹ️ No path set — the generated script will look for a single "
+                        "`nep*.txt` next to itself. Set a path to run inside the app.")
+        else:
+            _fname, _url, _desc = NEP_PRETRAINED[nep_model_id(model_size)]
+            _cached = os.path.join(_nep_cache_dir(), _fname)
+            st.caption(f"{_desc}. File `{_fname}` "
+                       + ("is cached." if os.path.isfile(_cached)
+                          else f"downloads on first use to `{_nep_cache_dir()}`."))
+        st.caption("MD and geometry optimization run natively in GPUMD; other calculations "
+                   "call GPUMD once per energy/force evaluation (~0.3–1.5 s start-up each).")
+        # Kept outside the widget keys so they survive switching model family.
+        st.session_state["nep_gpumd_command_saved"] = _nep_cmd
+        if nep_is_custom(model_size):
+            st.session_state["nep_custom_path_saved"] = _nep_custom_path
+        set_active_nep_settings({"custom_path": _nep_custom_path,
+                                 "gpumd_command": _nep_cmd})
+    else:
+        set_active_nep_settings(None)
+
+    # ------------------------------------------------------------------
     # Prophet-Spin: the energy is E(R, M), so the magnetic configuration is
     # an input like the geometry. Structure files carry no moments, so they
     # are set here and stamped onto every single point.
@@ -6501,6 +6618,7 @@ with st.sidebar:
             "ALIGNN-FF": ALIGNN_AVAILABLE,
             "Prophet (Kairos)": PROPHET_AVAILABLE,
             "HyFF": HYFF_AVAILABLE,
+            "GPUMD (NEP)": GPUMD_AVAILABLE,
         }
         available = [name for name, ok in availability.items() if ok]
         not_available = [name for name, ok in availability.items() if not ok]
@@ -6899,6 +7017,11 @@ with st.sidebar:
             _saved_uma = st.session_state.default_settings.get('uma_settings')
             if _saved_uma:
                 new_settings['uma_settings'] = _saved_uma
+            # Path of the GPUMD binary that runs NEP models.
+            _gpumd_cmd = st.session_state.get('nep_gpumd_command_saved') or \
+                st.session_state.default_settings.get('nep_gpumd_command')
+            if _gpumd_cmd:
+                new_settings['nep_gpumd_command'] = _gpumd_cmd
 
             if save_default_settings(new_settings):
                 st.session_state.default_settings = new_settings
@@ -7402,10 +7525,17 @@ with tab1:
                 st.caption(_calc_type_captions[calc_type])
         if calc_type == "Molecular Dynamics":
             #st.warning("**!!! UNDER CONSTRUCTION !!! NOT EVERTHING WORKING YET PROPERLY FOR THIS OPTION**")
+            _md_is_nep = is_nep_model(selected_model, model_size)
             md_params = setup_md_parameters_ui(
                 default_settings=st.session_state.default_settings,
                 save_settings_function=save_default_settings,
+                gpumd=_md_is_nep,
             )
+            if _md_is_nep:
+                st.info("⚡ **NEP:** the MD runs natively in **GPUMD** — in the app and in the "
+                        "generated script (one `run.in` per structure; files are kept in "
+                        "`md_results/gpumd_<name>/`). Only GPUMD's own ensembles are offered "
+                        "above; coupling times are converted to time steps.")
             st.divider()
             st.subheader("Generate Standalone MD Script")
 
@@ -7605,8 +7735,14 @@ with tab1:
                             """)
         if calc_type == "PET-MAD-DOS":
             render_petmad_dos_panel(st.session_state.structures)
+        if calc_type in ("Virtual Tensile Test", "Finite-T Elastic Properties") \
+                and is_nep_model(selected_model, model_size):
+            st.info("⚡ **NEP:** in the generated script every MD stage (equilibration, each "
+                    "strain increment / strain state) runs as one GPUMD run, and the 0 K "
+                    "relaxation uses GPUMD's FIRE minimizer. Thermostats map to GPUMD's "
+                    "(Langevin → `nvt_lan`, Berendsen → `nvt_ber`, Nose-Hoover → `nvt_nhc`), "
+                    "barostats to `npt_ber` / `npt_mttk`.")
         if calc_type == "Virtual Tensile Test":
-            st.warning("**!!! UNDER CONSTRUCTION !!! NOT EVERTHING WORKING YET PROPERLY FOR THIS OPTION**")
             tensile_params = setup_tensile_test_ui(
                 default_settings=st.session_state.default_settings,
                 save_settings_function=save_default_settings
@@ -8202,6 +8338,17 @@ with tab1:
                 save_settings_function=save_default_settings
             )
             display_optimization_info(optimization_params)
+            if is_nep_model(selected_model, model_size):
+                _native, _why = nep_native_relax_supported(optimization_params)
+                if _native:
+                    st.info("⚡ **NEP:** the generated script relaxes natively in GPUMD "
+                            "(`minimize fire`, zero pressure). A run inside the app uses ASE's "
+                            "optimizer with GPUMD forces (one GPUMD call per step).")
+                else:
+                    st.info(f"⚡ **NEP:** GPUMD's own minimizer cannot do {_why}, so the "
+                            "relaxation uses ASE's optimizer with GPUMD forces (one GPUMD call "
+                            "per step). For the fast native relaxation pick *Atoms only*, or "
+                            "*Both atoms and cell* with *Full cell* or *hydrostatic strain* at 0 GPa.")
 
         elif calc_type == "Phonon Calculation":
             st.subheader("Phonon Calculation Parameters")

@@ -25,6 +25,7 @@ from helpers.prophet_models import (
     is_prophet_model, generate_prophet_calculator_code,
 )
 from helpers.hyff_models import is_hyff_model, generate_hyff_calculator_code
+from helpers.nep_models import is_nep_model, generate_nep_calculator_code
 from helpers.umof_models import (
     is_umof_model, generate_umof_calculator_code,
 )
@@ -332,6 +333,10 @@ def _calc_block(selected_model, model_size, device, dtype,
     if is_hyff_model(selected_model, model_size):
         # HyFF: its own ASE calculator, eager engine.
         return generate_hyff_calculator_code(model_size, device=device, indent=i)
+
+    if is_nep_model(selected_model, model_size):
+        # NEP: GPUMD evaluates the model; one GPUMD single point per call.
+        return generate_nep_calculator_code(model_size, indent=i)
 
     if is_umof_model(selected_model, model_size):
         # uMOF: MACE fine-tuned for MOFs, unpacked from a Figshare zip.

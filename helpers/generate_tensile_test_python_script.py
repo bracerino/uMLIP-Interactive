@@ -89,6 +89,7 @@ torch.set_num_threads({thread_count})
 
     model_imports, calculator_setup_str = build_calculator_code(
         selected_model, model_size, device, dtype,
+        nep_md_workflow="tensile",
         custom_sevennet_path=custom_sevennet_path,
         custom_grace_path=custom_grace_path,
         custom_mace_path=custom_mace_path,
@@ -107,7 +108,53 @@ torch.set_num_threads({thread_count})
 
     tensile_helpers = """
 
+def format_step_time(seconds):
+    \"\"\"Time per MD step with a readable unit (s, ms or µs).\"\"\"
+    if seconds is None:
+        return "N/A"
+    if seconds >= 1.0:
+        return f"{seconds:.3f} s"
+    if seconds >= 1e-3:
+        return f"{seconds * 1e3:.3f} ms"
+    return f"{seconds * 1e6:.2f} µs"
+
+
+def xyz_atom_lines(symbols, positions, forces, atom_energies=None):
+    \"\"\"The atom lines of one xyz frame ('symbol x y z fx fy fz [e]', %15.8f),
+    built in one pass: per-line numpy formatting is slow for 10^4+ atoms.\"\"\"
+    cols = [np.asarray(positions, dtype=float), np.asarray(forces, dtype=float)]
+    if atom_energies is not None:
+        cols.append(np.asarray(atom_energies, dtype=float).reshape(-1, 1))
+    rows = np.hstack(cols).tolist()
+    fmt = "%s" + " %15.8f" * len(rows[0]) + "\\n" if rows else ""
+    return "".join([fmt % (sym, *row) for sym, row in zip(symbols, rows)])
+
+
+def per_atom_energies(atoms):
+    \"\"\"Per-atom potential energies (eV) when the model provides them, else None.
+    ASE calculators that implement 'energies' (NEP/GPUMD, SevenNet, ...) are
+    asked directly; MACE stores them as 'node_energy'.\"\"\"
+    try:
+        e = atoms.get_potential_energies()
+        if e is not None and len(e) == len(atoms):
+            return np.asarray(e, dtype=float)
+    except Exception:
+        pass
+    results = getattr(getattr(atoms, "calc", None), "results", None) or {}
+    for key in ("energies", "node_energy", "node_energies", "atomic_energies"):
+        e = results.get(key)
+        if e is not None:
+            e = np.asarray(e, dtype=float).reshape(-1)
+            if len(e) == len(atoms):
+                return e
+    return None
+
+
 class ConsoleMDLogger:
+    # When set (NEP: the steps run inside GPUMD and are replayed afterwards),
+    # a callable that returns the real wall time per MD step.
+    step_time_source = None
+
     def __init__(self, atoms, total_steps_in_run, log_interval=10, steps_for_avg=10, prefix=""):
         self.atoms = atoms
         self.total_steps_in_run = total_steps_in_run
@@ -151,8 +198,13 @@ class ConsoleMDLogger:
             avg_step_time = 0
             estimated_remaining_time = None
             est_label = "Est. time (this run)"
-            if self.averaging_started and len(self.step_times) > 0:
+            measured = (ConsoleMDLogger.step_time_source()
+                        if ConsoleMDLogger.step_time_source is not None else None)
+            if measured is not None:
+                avg_step_time = measured
+            elif self.averaging_started and len(self.step_times) > 0:
                 avg_step_time = np.mean(list(self.step_times))
+            if measured is not None or (self.averaging_started and len(self.step_times) > 0):
                 if self.total_run_steps is not None:
                     # Total remaining over ALL remaining increments and their MD steps.
                     remaining_steps_run = self.total_run_steps - (self.global_offset + self.step_count_this_run)
@@ -187,7 +239,7 @@ class ConsoleMDLogger:
                 log_str += f", P = {pressure:.2f} GPa"
             log_str += cell_str
             if estimated_remaining_time is not None:
-                log_str += f" | Avg/step: {avg_step_time:.3f}s"
+                log_str += f" | Avg/step: {format_step_time(avg_step_time)}"
                 log_str += f" | {est_label}: {self._format_time(estimated_remaining_time)}"
             elif self.step_count_this_run <= self.log_interval:
                 log_str += " | (Calculating time estimates...)"
@@ -214,13 +266,21 @@ class TensileXYZWriter:
         self.file = open(self.filename, 'w', encoding='utf-8')
         self.step_count_in_increment = 0
         self.global_step_offset = 0
+        self.steps_done = 0        # MD steps seen over the whole strain loop
+        self._force = False
         print(f"  Writing tensile trajectory to: {self.filename} (will overwrite)")
 
     def __call__(self):
         self.step_count_in_increment += 1
         global_step = self.global_step_offset + self.step_count_in_increment
-        if self.step_count_in_increment % self.traj_frequency != 0:
-             return
+        if self._force:
+            self._force = False
+        else:
+            # Counted over the whole strain loop (not per increment), so the
+            # trajectory frequency may exceed the MD steps per increment.
+            self.steps_done += 1
+            if self.steps_done % self.traj_frequency != 0:
+                return
         try:
             time_ps = global_step * tensile_params['timestep'] / 1000.0
             current_atoms = self.atoms
@@ -237,26 +297,18 @@ class TensileXYZWriter:
             stress_voigt = self.atoms.get_stress(voigt=True)
             stress_gpa = stress_voigt[self.strain_direction] / units.GPa
             # Try to get per-atom energies (not all calculators support this)
-            atom_energies = None
-            try:
-                atom_energies = current_atoms.get_potential_energies()
-            except Exception:
-                pass
+            atom_energies = per_atom_energies(current_atoms)
             if atom_energies is not None:
                 props = 'Properties=species:S:1:pos:R:3:forces:R:3:atom_energy:R:1'
             else:
                 props = 'Properties=species:S:1:pos:R:3:forces:R:3'
             comment = (f'Step={global_step} Time={time_ps:.4f}ps Strain={current_strain_percent:.6f}% '
-                       f'Stress={stress_gpa:.6f}GPa Energy={energy:.6f}eV Temp={temp:.2f}K '
+                       f'Stress={stress_gpa:.6f}GPa Energy={energy:.6f}eV '
+                       f'Energy_per_atom={energy / num_atoms:.6f}eV Temp={temp:.2f}K '
                        f'Lattice="{lattice_str}" {props}')
             self.file.write(f"{num_atoms}\\n")
             self.file.write(f"{comment}\\n")
-            for i in range(num_atoms):
-                line = f"{symbols[i]} {positions[i, 0]:15.8f} {positions[i, 1]:15.8f} {positions[i, 2]:15.8f}"
-                line += f" {forces[i, 0]:15.8f} {forces[i, 1]:15.8f} {forces[i, 2]:15.8f}"
-                if atom_energies is not None:
-                    line += f" {atom_energies[i]:15.8f}"
-                self.file.write(line + "\\n")
+            self.file.write(xyz_atom_lines(symbols, positions, forces, atom_energies))
             self.file.flush()
         except Exception as e:
             print(f"  Error writing tensile XYZ frame around step {global_step}: {e}")
@@ -264,6 +316,13 @@ class TensileXYZWriter:
     def reset_increment_step_count(self, current_global_step=0):
         self.global_step_offset = current_global_step
         self.step_count_in_increment = 0
+
+    def write_now(self, current_global_step=0):
+        \"\"\"Write a frame of the current state now (start / end of the loop).\"\"\"
+        self.global_step_offset = current_global_step
+        self.step_count_in_increment = -1      # label the frame with the current step
+        self._force = True
+        self()
 
     def close(self):
         if self.file:
@@ -285,6 +344,7 @@ class TensileLogger:
         self.file.flush()
         print(f"  Logging tensile data to CSV: {self.filename}")
         self.step_count_in_increment = 0
+        self._last_logged_step = None
         self.global_step_offset = 0
 
     def __call__(self):
@@ -293,6 +353,7 @@ class TensileLogger:
         if self.step_count_in_increment % self.log_frequency != 0:
              return
         try:
+            self._last_logged_step = global_step
             time_ps = global_step * tensile_params['timestep'] / 1000.0
             current_cell = self.atoms.get_cell()
             current_length = np.linalg.norm(current_cell[self.strain_direction])
@@ -323,6 +384,15 @@ class TensileLogger:
     def reset_increment_step_count(self, current_global_step=0):
         self.global_step_offset = current_global_step
         self.step_count_in_increment = 0
+
+    def write_now(self, current_global_step=0):
+        \"\"\"Log the current state now (start / end of the loop), unless this
+        step has already been logged.\"\"\"
+        if self._last_logged_step == current_global_step:
+            return
+        self.global_step_offset = current_global_step - self.log_frequency
+        self.step_count_in_increment = self.log_frequency - 1
+        self()
 
     def close(self):
         if self.file:
@@ -562,6 +632,7 @@ class GripTensileLogger:
         self.file.flush()
         print(f"  Logging grip tensile data to CSV: {self.filename}")
         self.step_count_in_increment = 0
+        self._last_logged_step = None
         self.global_step_offset = 0
         self.total_displacement = 0.0
 
@@ -574,6 +645,7 @@ class GripTensileLogger:
         if self.step_count_in_increment % self.log_frequency != 0:
             return
         try:
+            self._last_logged_step = global_step
             time_ps = global_step * tensile_params['timestep'] / 1000.0
             strain_pct = (self.total_displacement / self.initial_length) * 100.0 if self.initial_length > 0 else 0.0
             current_length = self.initial_length + self.total_displacement
@@ -597,6 +669,15 @@ class GripTensileLogger:
         self.global_step_offset = current_global_step
         self.step_count_in_increment = 0
 
+    def write_now(self, current_global_step=0):
+        \"\"\"Log the current state now (start / end of the loop), unless this
+        step has already been logged.\"\"\"
+        if self._last_logged_step == current_global_step:
+            return
+        self.global_step_offset = current_global_step - self.log_frequency
+        self.step_count_in_increment = self.log_frequency - 1
+        self()
+
     def close(self):
         if self.file:
             self.file.close()
@@ -617,6 +698,8 @@ class GripTensileXYZWriter:
         self.file = open(self.filename, 'w', encoding='utf-8')
         self.step_count_in_increment = 0
         self.global_step_offset = 0
+        self.steps_done = 0        # MD steps seen over the whole strain loop
+        self._force = False
         self.total_displacement = 0.0
         print(f"  Writing grip trajectory to: {self.filename}")
 
@@ -626,8 +709,14 @@ class GripTensileXYZWriter:
     def __call__(self):
         self.step_count_in_increment += 1
         global_step = self.global_step_offset + self.step_count_in_increment
-        if self.step_count_in_increment % self.traj_frequency != 0:
-            return
+        if self._force:
+            self._force = False
+        else:
+            # Counted over the whole strain loop (not per increment), so the
+            # trajectory frequency may exceed the MD steps per increment.
+            self.steps_done += 1
+            if self.steps_done % self.traj_frequency != 0:
+                return
         try:
             time_ps = global_step * tensile_params['timestep'] / 1000.0
             atoms = self.atoms
@@ -642,27 +731,19 @@ class GripTensileXYZWriter:
             strain_pct = (self.total_displacement / self.initial_length) * 100.0 if self.initial_length > 0 else 0.0
             axial_force, _, _ = compute_grip_axial_force(atoms, self.left_grip_indices, self.right_grip_indices, self.direction)
             # Try to get per-atom energies
-            atom_energies = None
-            try:
-                atom_energies = atoms.get_potential_energies()
-            except Exception:
-                pass
+            atom_energies = per_atom_energies(atoms)
             if atom_energies is not None:
                 props = 'Properties=species:S:1:pos:R:3:forces:R:3:atom_energy:R:1'
             else:
                 props = 'Properties=species:S:1:pos:R:3:forces:R:3'
             comment = (f'Step={global_step} Time={time_ps:.4f}ps '
                        f'Strain={strain_pct:.6f}% AxialForce={axial_force:.6f}eV/A '
-                       f'Energy={energy:.6f}eV Temp={temp:.2f}K '
+                       f'Energy={energy:.6f}eV Energy_per_atom={energy / num_atoms:.6f}eV '
+                       f'Temp={temp:.2f}K '
                        f'Lattice="{lattice_str}" {props}')
             self.file.write(f"{num_atoms}\\n")
             self.file.write(f"{comment}\\n")
-            for i in range(num_atoms):
-                line = f"{symbols[i]} {positions[i, 0]:15.8f} {positions[i, 1]:15.8f} {positions[i, 2]:15.8f}"
-                line += f" {forces[i, 0]:15.8f} {forces[i, 1]:15.8f} {forces[i, 2]:15.8f}"
-                if atom_energies is not None:
-                    line += f" {atom_energies[i]:15.8f}"
-                self.file.write(line + "\\n")
+            self.file.write(xyz_atom_lines(symbols, positions, forces, atom_energies))
             self.file.flush()
         except Exception as e:
             print(f"  Error writing grip XYZ at step {global_step}: {e}")
@@ -670,6 +751,13 @@ class GripTensileXYZWriter:
     def reset_increment_step_count(self, current_global_step=0):
         self.global_step_offset = current_global_step
         self.step_count_in_increment = 0
+
+    def write_now(self, current_global_step=0):
+        \"\"\"Write a frame of the current state now (start / end of the loop).\"\"\"
+        self.global_step_offset = current_global_step
+        self.step_count_in_increment = -1      # label the frame with the current step
+        self._force = True
+        self()
 
     def close(self):
         if self.file:
@@ -1185,12 +1273,8 @@ def run_tensile_test_simulation(atoms, basename, calculator):
     traj_file_closed = False
     tensile_log_file_closed = False
     try:
-        tensile_logger.reset_increment_step_count(current_global_step=global_step_counter)
-        tensile_logger.step_count_in_increment = tensile_logger.log_frequency - 1
-        tensile_logger() 
-        traj_writer.reset_increment_step_count(current_global_step=global_step_counter)
-        traj_writer.step_count_in_increment = traj_writer.traj_frequency - 1
-        traj_writer()
+        tensile_logger.write_now(current_global_step=global_step_counter)
+        traj_writer.write_now(current_global_step=global_step_counter)
 
         for i in range(n_increments): 
 
@@ -1274,25 +1358,17 @@ def run_tensile_test_simulation(atoms, basename, calculator):
 
             final_length_increment = np.linalg.norm(atoms.get_cell()[direction_index])
             final_strain_increment = (final_length_increment - initial_length) / initial_length if initial_length > 0 else 0.0
-            if final_strain_increment >= max_strain_target:
+            if final_strain_increment >= max_strain_target - 1e-9:
                  print(f"\\nMaximum strain target reached or exceeded.")
-                 tensile_logger.reset_increment_step_count(current_global_step=global_step_counter)
-                 tensile_logger.step_count_in_increment = tensile_logger.log_frequency - 1
-                 tensile_logger()
-                 traj_writer.reset_increment_step_count(current_global_step=global_step_counter)
-                 traj_writer.step_count_in_increment = traj_writer.traj_frequency - 1
-                 traj_writer()
+                 tensile_logger.write_now(current_global_step=global_step_counter)
+                 traj_writer.write_now(current_global_step=global_step_counter)
                  break
 
     except KeyboardInterrupt:
         print(f"\\n\\n*** KeyboardInterrupt detected during strain loop. Stopping. ***")
         try:
-            tensile_logger.reset_increment_step_count(current_global_step=global_step_counter)
-            tensile_logger.step_count_in_increment = tensile_logger.log_frequency - 1
-            tensile_logger()
-            traj_writer.reset_increment_step_count(current_global_step=global_step_counter)
-            traj_writer.step_count_in_increment = traj_writer.traj_frequency - 1
-            traj_writer()
+            tensile_logger.write_now(current_global_step=global_step_counter)
+            traj_writer.write_now(current_global_step=global_step_counter)
         except: pass
     except Exception as e:
         print(f"❌ Tensile Test FAILED during strain loop: {{e}}")
@@ -1444,14 +1520,10 @@ def run_grip_tensile_test_simulation(atoms, basename, calculator):
 
     try:
         tensile_logger.set_displacement(0.0)
-        tensile_logger.reset_increment_step_count(current_global_step=global_step_counter)
-        tensile_logger.step_count_in_increment = tensile_logger.log_frequency - 1
-        tensile_logger()
+        tensile_logger.write_now(current_global_step=global_step_counter)
 
         traj_writer.set_displacement(0.0)
-        traj_writer.reset_increment_step_count(current_global_step=global_step_counter)
-        traj_writer.step_count_in_increment = traj_writer.traj_frequency - 1
-        traj_writer()
+        traj_writer.write_now(current_global_step=global_step_counter)
 
         for i in range(n_increments):
             # 1. Remove constraints
@@ -1521,12 +1593,8 @@ def run_grip_tensile_test_simulation(atoms, basename, calculator):
 
             if total_displacement / initial_length >= max_strain_frac:
                 print(f"\\nMaximum strain target reached.")
-                tensile_logger.reset_increment_step_count(current_global_step=global_step_counter)
-                tensile_logger.step_count_in_increment = tensile_logger.log_frequency - 1
-                tensile_logger()
-                traj_writer.reset_increment_step_count(current_global_step=global_step_counter)
-                traj_writer.step_count_in_increment = traj_writer.traj_frequency - 1
-                traj_writer()
+                tensile_logger.write_now(current_global_step=global_step_counter)
+                traj_writer.write_now(current_global_step=global_step_counter)
                 break
 
     except KeyboardInterrupt:

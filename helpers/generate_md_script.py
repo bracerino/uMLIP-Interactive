@@ -23,6 +23,7 @@ from helpers.prophet_models import (
     is_prophet_model, generate_prophet_calculator_code,
 )
 from helpers.hyff_models import is_hyff_model, generate_hyff_calculator_code
+from helpers.nep_models import is_nep_model, generate_gpumd_md_script
 from helpers.umof_models import (
     is_umof_model, generate_umof_calculator_code,
 )
@@ -55,6 +56,11 @@ def generate_md_python_script(md_params, selected_model, model_size, device, dty
         md_params['fairchem_task'] = _uma.get('task')
         if _uma.get('embed_token', True) and _uma.get('hf_token'):
             md_params['fairchem_key'] = _uma['hf_token']
+
+    # NEP: the whole trajectory runs inside GPUMD (its own run.in), so the
+    # ASE-integrator script below does not apply.
+    if not md_params.get('use_fairchem') and is_nep_model(selected_model, model_size):
+        return generate_gpumd_md_script(md_params, model_size)
 
     if md_params.get('use_fairchem'):
         actual_selected_model = "Fairchem (UMA Override)"

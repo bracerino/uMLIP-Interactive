@@ -56,5 +56,7 @@ def grace_gpu_memory_growth(generator):
     """Decorator: apply ``add_grace_gpu_memory_growth`` to a generator's output."""
     @functools.wraps(generator)
     def wrapper(*args, **kwargs):
-        return add_grace_gpu_memory_growth(generator(*args, **kwargs))
+        # NEP scripts run their model in GPUMD: torch becomes optional there.
+        from helpers.nep_models import add_nep_torch_fallback
+        return add_nep_torch_fallback(add_grace_gpu_memory_growth(generator(*args, **kwargs)))
     return wrapper

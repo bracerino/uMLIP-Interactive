@@ -1,6 +1,6 @@
 # uMLIP-Interactive: GUI for running simulations with universal machine learning interatomic potentials (uMLIPs)
 
-uMLIP-Interactive is an online and local tool for uMLIP calculations: compute energies, geometry optimization, phonons, elastic constants, equation of state (EOS), molecular dynamics (MD) and nudged elastic band (NEB) with universal machine-learning interatomic potentials (foundation models such as MACE, UMA, Orb, SevenNet, MatterSim, GRACE, CHGNet, NequIP, Allegro, Nequix, UPET, DPA, ALIGNN-FF, Prophet, HyFF), without writing code. Try it online at https://umlip-interactive.streamlit.app.
+uMLIP-Interactive is an online and local tool for uMLIP calculations: compute energies, geometry optimization, phonons, elastic constants, equation of state (EOS), molecular dynamics (MD) and nudged elastic band (NEB) with universal machine-learning interatomic potentials (foundation models such as MACE, UMA, Orb, SevenNet, MatterSim, GRACE, CHGNet, NequIP, Allegro, Nequix, UPET, DPA, ALIGNN-FF, Prophet, HyFF, NEP via GPUMD), without writing code. Try it online at https://umlip-interactive.streamlit.app.
 
 Run or generate input script for basic molecular dynamics/static simulations:
 - **Single-point energy**
@@ -15,7 +15,7 @@ Run or generate input script for basic molecular dynamics/static simulations:
 - **Energy grid scan** (with generated Python script)
 - **Additional post-processing scripts** (average powder diffraction pattern, average structure from .xyz trajectory)  
 
-**Interactive interface for multiple input structure files** (POSCAR, CIF, LMP, XYZ with lattice) with a **machine learning MACE / CHGNet / Nequix / Allegro / NequIP / SevenNet / Orb-v3 / MatterSim / UPET / GRACE / UMA / DPA / ALIGNN-FF / Prophet / HyFF interatomic potentials**. It is also possible to generate standalone Python code with the set settings and run the simulations directly in your console. Simply put this script into a folder with your structures and start it. The application also supports **selective dynamics in POSCAR** files, preserving the set constraints for specific atoms.
+**Interactive interface for multiple input structure files** (POSCAR, CIF, LMP, XYZ with lattice) with a **machine learning MACE / CHGNet / Nequix / Allegro / NequIP / SevenNet / Orb-v3 / MatterSim / UPET / GRACE / UMA / DPA / ALIGNN-FF / Prophet / HyFF / NEP (GPUMD) interatomic potentials**. It is also possible to generate standalone Python code with the set settings and run the simulations directly in your console. Simply put this script into a folder with your structures and start it. The application also supports **selective dynamics in POSCAR** files, preserving the set constraints for specific atoms.
 
 🌐 For **online version** which can be used **to generate standalone python scripts** for selected calculations, please visit: **https://umlip-interactive.streamlit.app**  
 
@@ -55,6 +55,7 @@ Personal recommendation for the **maximum number of atoms** (for energies, geome
 - [ALIGNN-FF](https://github.com/atomgptlab/alignn)
 - [Prophet (Kairos Materials)](https://github.com/kairosmaterial/prophet)
 - [HyFF (Tencent Hunyuan)](https://github.com/Tencent-Hunyuan/Hyra-results/tree/main/AI4Science/hyff)
+- [NEP (neuroevolution potentials) in GPUMD](https://gpumd.org): NEP89 and the other models from the GPUMD repository, or your own `nep.txt`
 
 
 ---
@@ -128,6 +129,16 @@ Currently, certain u-MLIP does not share compatible versions of certain packages
      | ALIGNN-FF | **pip install -r requirements/requirements-alignn.txt** | |
      | Prophet | **pip install -r requirements/requirements-prophet.txt** | |
      | HyFF | **pip install -r requirements/requirements-hyff.txt** | Linux, Python ≥ 3.12 |
+     | NEP (GPUMD) | **pip install -r requirements/requirements-nep.txt**, then build GPUMD (see below) | NVIDIA GPU + CUDA toolkit; no torch needed |
+
+  **NEP (GPUMD):** NEP models run only in [GPUMD](https://gpumd.org), a CUDA program that pip cannot install. Build it once and tell the app where it is:
+  ```bash
+  nvidia-smi --query-gpu=compute_cap --format=csv          # e.g. 8.9 -> sm_89, 12.0 -> sm_120
+  git clone https://github.com/brucefan1983/GPUMD ~/GPUMD
+  cd ~/GPUMD/src && make -j CUDA_ARCH=-arch=sm_89 gpumd    # use your GPU's number
+  echo 'export GPUMD_COMMAND=$HOME/GPUMD/src/gpumd' >> ~/.bashrc && source ~/.bashrc
+  ```
+  Instead of `GPUMD_COMMAND` you can add `~/GPUMD/src` to `PATH` or type the path into the app's sidebar. Pretrained NEP models download on first use to `~/.cache/nep_models`. The separate NEP environment is optional: NEP also works from the main environment once GPUMD is built.
 
   7) Run the app (always before running it, make sure to activate its Python virtual environment (Step 4a):  
       **streamlit run app.py**

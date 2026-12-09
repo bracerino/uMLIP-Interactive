@@ -184,14 +184,16 @@ MD_PERSIST_KEYS = [
 ]
 
 
-def _npt_settings_ui(params, ensemble, _g, key_prefix="", title=None):
+def _npt_settings_ui(params, ensemble, _g, key_prefix="", title=None, gpumd=False):
     """Barostat settings of an NPT ensemble (coupling, pressure, barostat time,
     bulk modulus, axis masks), written into ``params``. Shared by the NPT
     production run and the NPT pre-equilibration stage; ``key_prefix`` keeps
-    the widgets of the two apart."""
+    the widgets of the two apart. ``gpumd``: NEP model, the run is GPUMD's
+    (only GPUMD's own barostats and coupling modes are offered)."""
     def _k(name):
         return key_prefix + name if key_prefix else None
 
+    is_npt_scr = ensemble == "NPT (SCR)"
     is_npt_berendsen = ensemble == "NPT (Berendsen)"
     is_npt_mtk_iso = ensemble == "NPT (MTK Isotropic)"
     is_npt_mtk_full = ensemble == "NPT (MTK Full)"
@@ -202,7 +204,21 @@ def _npt_settings_ui(params, ensemble, _g, key_prefix="", title=None):
     st.subheader(title or f"NPT Configuration: {ensemble}")
 
     # Show info about the selected NPT method
-    if is_npt_berendsen:
+    if gpumd:
+        st.info({
+            "NPT (Berendsen)": "🔧 **GPUMD `npt_ber`** (Berendsen): fast, robust equilibration; "
+                               "suppresses volume fluctuations.",
+            "NPT (SCR)": "🎲 **GPUMD `npt_scr`** (stochastic cell rescaling, Bernetti–Bussi): "
+                         "Berendsen-like robustness with correct NPT fluctuations; thermostat is Bussi.",
+            "NPT (MTK Isotropic)": "⚖️ **GPUMD `npt_mttk iso`**: MTTK barostat with Nose-Hoover "
+                                   "chains; volume only, shape fixed.",
+            "NPT (MTK Full)": "🔄 **GPUMD `npt_mttk`**: MTTK barostat; full cell (`tri`), "
+                              "a/b/c independently (`aniso`) or selected axes only.",
+        }.get(ensemble, ""))
+        st.caption("Coupling times are converted to time steps for GPUMD; the MTTK "
+                   "barostat period is at least 200 steps. Isotropic/anisotropic Berendsen "
+                   "and SCR, and MTTK aniso / axis-selective, need an orthogonal cell.")
+    elif is_npt_berendsen:
         st.info(
             "🔧 **Berendsen**: Fast and robust for equilibration. Does NOT produce correct NPT sampling (suppresses fluctuations). Best for initial equilibration only.")
     elif is_npt_mtk_iso:
@@ -222,7 +238,14 @@ def _npt_settings_ui(params, ensemble, _g, key_prefix="", title=None):
 
     with col_npt1:
         # Pressure coupling type depends on NPT method
-        if is_npt_berendsen:
+        if gpumd:
+            from helpers.nep_runtime import GPUMD_NPT_COUPLINGS
+            coupling_options = GPUMD_NPT_COUPLINGS[ensemble]
+            coupling_help = ("isotropic: volume only | anisotropic: a, b, c lengths independently "
+                             "| full_anisotropic: full cell incl. shear | axis_selective: "
+                             "only the ticked axes")
+            default_coupling_idx = 0
+        elif is_npt_berendsen:
             coupling_options = ["isotropic", "anisotropic"]
             coupling_help = "Isotropic: uniform xyz | Anisotropic: independent xyz"
             default_coupling_idx = 0
@@ -272,7 +295,11 @@ def _npt_settings_ui(params, ensemble, _g, key_prefix="", title=None):
 
     with col_npt3:
         # Label depends on NPT type
-        if is_npt_berendsen:
+        if gpumd:
+            time_label = "Barostat Time (taup / pperiod) (fs)"
+            time_help = "Barostat coupling time; GPUMD takes it in time steps (MTTK: ≥ 200 steps)."
+            default_time = 1000.0
+        elif is_npt_berendsen:
             time_label = "Pressure Time Constant (taup) (fs)"
             time_help = "Berendsen barostat time constant"
             default_time = 1000.0
@@ -300,7 +327,7 @@ def _npt_settings_ui(params, ensemble, _g, key_prefix="", title=None):
         )
 
     with col_npt4:
-        if is_npt_berendsen or is_npt_melchionna:
+        if is_npt_berendsen or is_npt_melchionna or is_npt_scr:
             params['bulk_modulus'] = st.number_input(
                 "Bulk Modulus (GPa)",
                 min_value=1.0, max_value=1000.0, value=_g('bulk_modulus', 140.0), step=10.0,
@@ -309,7 +336,7 @@ def _npt_settings_ui(params, ensemble, _g, key_prefix="", title=None):
             )
 
     # Anisotropic (axis-selective) settings for Berendsen
-    if is_npt_berendsen and params['pressure_coupling_type'] == "anisotropic":
+    if (is_npt_berendsen or is_npt_scr) and params['pressure_coupling_type'] == "anisotropic":
         st.markdown("**Anisotropic Axis Coupling:**")
         st.caption(
             "The Berendsen barostat couples each lattice vector (a, b, c) to the same "
@@ -365,7 +392,7 @@ def _npt_settings_ui(params, ensemble, _g, key_prefix="", title=None):
         st.info(f"Active axes: {mask_label}")
 
 
-def _pre_npt_ui(md_params, npt_options, _g):
+def _pre_npt_ui(md_params, npt_options, _g, gpumd=False):
     """Optional NPT stage that equilibrates the cell before an NVE / NVT run.
 
     Fills ``md_params['pre_npt']``. The stage runs at the production
@@ -406,7 +433,7 @@ def _pre_npt_ui(md_params, npt_options, _g):
         )
 
     _npt_settings_ui(pre, pre['ensemble'], _g, key_prefix="pre_npt_",
-                     title=f"NPT Pre-equilibration: {pre['ensemble']}")
+                     title=f"NPT Pre-equilibration: {pre['ensemble']}", gpumd=gpumd)
 
     # Thermostat of the NPT stage
     if pre['ensemble'] == "NPT (BAOAB Langevin)":
@@ -426,7 +453,7 @@ def _pre_npt_ui(md_params, npt_options, _g):
             )
             pre['rng_seed'] = None if seed_input == 0 else int(seed_input)
     else:
-        is_berendsen = pre['ensemble'] == "NPT (Berendsen)"
+        is_berendsen = pre['ensemble'] in ("NPT (Berendsen)", "NPT (SCR)")
         pre['taut'] = st.number_input(
             "Temperature Time Constant (taut) (fs)" if is_berendsen
             else "Temperature Damping (tdamp) (fs)",
@@ -440,6 +467,13 @@ def _pre_npt_ui(md_params, npt_options, _g):
         "last": "Last NPT step (positions, cell and velocities)",
         "average": "Time-averaged NPT structure (mean cell and positions)",
     }
+    if gpumd:
+        # Both stages are one GPUMD run: the production continues from the last NPT step.
+        pre['start_from'] = "last"
+        st.caption(f"The {md_params['ensemble']} run continues from the last NPT step "
+                   "(positions, cell, velocities) in the same GPUMD run.")
+        st.markdown("---")
+        return
     col_s1, col_s2 = st.columns(2)
     with col_s1:
         pre['start_from'] = st.radio(
@@ -475,7 +509,7 @@ def _pre_npt_ui(md_params, npt_options, _g):
     st.markdown("---")
 
 
-def setup_md_parameters_ui(default_settings=None, save_settings_function=None):
+def setup_md_parameters_ui(default_settings=None, save_settings_function=None, gpumd=False):
     """Setup MD parameters UI with all NPT options.
 
     When ``default_settings`` and ``save_settings_function`` are provided, the
@@ -512,7 +546,7 @@ def setup_md_parameters_ui(default_settings=None, save_settings_function=None):
     # "UMA (Meta FAIR)" model family, which feeds this same code path; this
     # box stays as an escape hatch for a checkpoint name that is not listed
     # there (a newly released one, or a local fine-tune).
-    md_params['use_fairchem'] = st.checkbox(
+    md_params['use_fairchem'] = False if gpumd else st.checkbox(
         "Override with a hand-typed Fairchem (UMA) model?",
         help=(
             "Not needed for the listed UMA models — pick them in the sidebar "
@@ -552,25 +586,33 @@ def setup_md_parameters_ui(default_settings=None, save_settings_function=None):
         # Build ensemble options based on availability
         ensemble_options = ["NVE", "NVT-Langevin", "NVT-Berendsen"]
 
-        if NPT_BERENDSEN_AVAILABLE:
-            ensemble_options.append("NPT (Berendsen)")
-        if NPT_MTK_ISO_AVAILABLE:
-            ensemble_options.append("NPT (MTK Isotropic)")
-        if NPT_MTK_FULL_AVAILABLE:
-            ensemble_options.append("NPT (MTK Full)")
-        if NPT_BAOAB_AVAILABLE:
-            ensemble_options.append("NPT (BAOAB Langevin)")
-        if NPT_MELCHIONNA_AVAILABLE:
-            ensemble_options.append("NPT (Melchionna) ⚠️")
+        if gpumd:
+            # NEP: GPUMD's own integrators only.
+            from helpers.nep_runtime import GPUMD_MD_ENSEMBLES
+            ensemble_options = list(GPUMD_MD_ENSEMBLES)
+        else:
+            if NPT_BERENDSEN_AVAILABLE:
+                ensemble_options.append("NPT (Berendsen)")
+            if NPT_MTK_ISO_AVAILABLE:
+                ensemble_options.append("NPT (MTK Isotropic)")
+            if NPT_MTK_FULL_AVAILABLE:
+                ensemble_options.append("NPT (MTK Full)")
+            if NPT_BAOAB_AVAILABLE:
+                ensemble_options.append("NPT (BAOAB Langevin)")
+            if NPT_MELCHIONNA_AVAILABLE:
+                ensemble_options.append("NPT (Melchionna) ⚠️")
 
         # Set default to first NPT option available
-        default_npt_index = 3 if len(ensemble_options) > 3 else 1
+        default_npt_index = (ensemble_options.index("NPT (Berendsen)") if gpumd
+                             else 3 if len(ensemble_options) > 3 else 1)
 
         md_params['ensemble'] = st.selectbox(
             "Ensemble",
             ensemble_options,
             index=_sel_idx(ensemble_options, 'ensemble', default_npt_index),
             help="NVE: Constant energy\nNVT: Constant temperature\nNPT: Constant pressure & temperature"
+                 + ("\n\nNEP: GPUMD's own integrators (nve, nvt_lan/ber/bdp/nhc, "
+                    "npt_ber/scr/mttk)." if gpumd else "")
         )
 
     # Check if NPT is selected
@@ -583,7 +625,7 @@ def setup_md_parameters_ui(default_settings=None, save_settings_function=None):
 
     # NPT-specific settings
     if is_npt:
-        _npt_settings_ui(md_params, md_params['ensemble'], _g)
+        _npt_settings_ui(md_params, md_params['ensemble'], _g, gpumd=gpumd)
 
     # Basic simulation parameters
     with col_md2:
@@ -635,6 +677,18 @@ def setup_md_parameters_ui(default_settings=None, save_settings_function=None):
                     help="Seed for BAOAB.",
                 )
                 md_params['rng_seed'] = None if seed_input == 0 else int(seed_input)
+    elif gpumd and md_params['ensemble'] != 'NVE':
+        _thermo_name = {"NVT-Berendsen": "Berendsen", "NPT (Berendsen)": "Berendsen",
+                        "NVT-Bussi (BDP)": "Bussi (BDP)", "NPT (SCR)": "Bussi (BDP)",
+                        }.get(md_params['ensemble'], "Nose-Hoover chain")
+        st.write(f"**{_thermo_name} Thermostat Settings**")
+        col_thermo1, col_thermo2 = st.columns(2)
+        with col_thermo1:
+            md_params['taut'] = st.number_input(
+                "Temperature Time Constant (taut) (fs)",
+                min_value=10.0, max_value=1000.0, value=_g('taut', 100.0), step=10.0,
+                help="Thermostat coupling time; GPUMD takes it in time steps.",
+            )
     elif md_params['ensemble'] == 'NVT-Berendsen' or is_npt_berendsen:
         st.write(f"**Berendsen Thermostat Settings**")
         col_thermo1, col_thermo2 = st.columns(2)
@@ -663,18 +717,22 @@ def setup_md_parameters_ui(default_settings=None, save_settings_function=None):
     # NPT pre-equilibration ahead of an NVE / NVT run
     md_params['pre_npt'] = {'enabled': False}
     if not is_npt:
-        _pre_npt_ui(md_params, [o for o in ensemble_options if "NPT" in o], _g)
+        _pre_npt_ui(md_params, [o for o in ensemble_options if "NPT" in o], _g, gpumd=gpumd)
 
     # Initialization and output settings
     st.write("**Initialization & Output**")
     col_init1, col_init2, col_init3 = st.columns(3)
 
     with col_init1:
-        md_params['remove_com_motion'] = st.checkbox(
-            "Remove COM motion",
-            value=_g('remove_com_motion', True),
-            help="Remove center-of-mass motion (done during initialization)"
-        )
+        if gpumd:
+            # GPUMD's 'velocity' keyword always zeroes the centre-of-mass momentum.
+            md_params['remove_com_motion'] = True
+        else:
+            md_params['remove_com_motion'] = st.checkbox(
+                "Remove COM motion",
+                value=_g('remove_com_motion', True),
+                help="Remove center-of-mass motion (done during initialization)"
+            )
     with col_init2:
         md_params['log_interval'] = st.number_input(
             "Log interval (steps)",

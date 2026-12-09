@@ -3097,6 +3097,7 @@ def generate_finite_t_elastic_python_script(finite_t_params, selected_model,
 
     model_imports, calculator_setup_str = build_calculator_code(
         selected_model, model_size, device, dtype,
+        nep_md_workflow="finite_t",
         custom_sevennet_path=custom_sevennet_path,
         custom_grace_path=custom_grace_path,
         custom_mace_path=custom_mace_path,

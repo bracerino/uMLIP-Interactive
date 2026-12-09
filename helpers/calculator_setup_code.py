@@ -25,6 +25,9 @@ from helpers.prophet_models import (
     is_prophet_model, generate_prophet_calculator_code,
 )
 from helpers.hyff_models import is_hyff_model, generate_hyff_calculator_code
+from helpers.nep_models import (
+    is_nep_model, generate_nep_calculator_code, runtime_source, NEP_MD_OVERRIDES,
+)
 from helpers.umof_models import (
     is_umof_model, generate_umof_calculator_code,
 )
@@ -57,7 +60,9 @@ def build_calculator_code(selected_model, model_size, device, dtype,
                           custom_mace_path=None, mace_enable_cueq=False,
                           sevennet_enable_cueq=False, mace_head=None,
                           mace_dispersion=False, mace_dispersion_xc="pbe",
-                          nequip_accel=None):
+                          nequip_accel=None, nep_md_workflow=None):
+    """nep_md_workflow: "tensile" / "finite_t" for the scripts that drive MD
+    from Python; with a NEP model their MD then runs inside GPUMD."""
     model_imports = ""
     # cuEquivariance (MACE + CUDA only).
     _cq_pre = mace_cueq_preamble(mace_enable_cueq, device)
@@ -112,6 +117,14 @@ def build_calculator_code(selected_model, model_size, device, dtype,
         # HyFF: its own ASE calculator, eager engine.
         calculator_setup_str = generate_hyff_calculator_code(
             model_size, device=device, indent="")
+    elif is_nep_model(selected_model, model_size):
+        # NEP: evaluated by GPUMD. The full runtime (calculator + MD) goes to
+        # module level; MD-driven workflows swap their integrators for GPUMD runs.
+        model_imports += "\n" + runtime_source(include_md=True) + "\n"
+        calculator_setup_str = generate_nep_calculator_code(model_size, indent="",
+                                                            embed_runtime=None)
+        if nep_md_workflow:
+            calculator_setup_str += NEP_MD_OVERRIDES[nep_md_workflow]
     elif is_umof_model(selected_model, model_size):
         # uMOF: MACE fine-tuned for MOFs, unpacked from a Figshare zip.
         calculator_setup_str = generate_umof_calculator_code(

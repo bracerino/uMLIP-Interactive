@@ -321,11 +321,11 @@ def setup_tensile_test_ui(default_settings=None, save_settings_function=None):
         traj_frequency = st.number_input(
             "Trajectory Frequency (steps)",
             min_value=1,
-            max_value=md_steps_per_increment,
-             # Ensure valid default, often less frequent than logging
-            value=max(1, min(defaults['traj_frequency'], md_steps_per_increment)),
+            max_value=10_000_000,
+            value=max(1, int(defaults['traj_frequency'])),
             step=10,
-            help="Save XYZ frame every N steps *during* the MD between increments."
+            help="Save an XYZ frame every N MD steps, counted over the whole strain loop "
+                 "(it may be larger than the MD steps per increment)."
         )
         # --- END NEW ---
 
