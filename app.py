@@ -7444,7 +7444,7 @@ with tab1:
                     ["Energy Only", "Geometry Optimization", "Birch-Murnaghan EOS", "Phonon Calculation",
                      "Elastic Properties", "Finite-T Elastic Properties",
                      "GA Structure Optimization", "PET-MAD-DOS","Molecular Dynamics",
-                     "Virtual Tensile Test", "Energy Grid Scan", "NEB Calculation",
+                     "Virtual Tensile Test", "Ion Implantation", "Energy Grid Scan", "NEB Calculation",
                      "Selected postprocessing scripts"],
                     help="Choose the type of calculation to perform"
                 )
@@ -7514,6 +7514,7 @@ with tab1:
                 "Finite-T Elastic Properties": "🌡️⚙️ **Elastic constants at temperature** — stress–strain MD after an NPT pre-equilibration, C_ij(T) with error bars.",
                 "GA Structure Optimization": "🧬 **Evolutionary optimization** — optimal substitution patterns & defect configurations.",
                 "Energy Grid Scan": "🗺️ **3-D energy map** — probe-atom energy on a grid (interstitial / adsorption scan).",
+                "Ion Implantation": "☄️ **Ion implantation** (NEP/GPUMD) — ions shot one by one into a slab with electronic stopping & ZBL; depth distribution of the implanted ions.",
                 "Molecular Dynamics": "🌡️ **Molecular dynamics** — time evolution, NVE / NVT / NPT ensembles.",
                 "Virtual Tensile Test": "🔧 **Virtual tensile test** — uniaxial strain ramp, stress-strain response & mechanical strength.",
                 "PET-MAD-DOS": "📊 **PET-MAD-DOS** — electronic density of states from the PET-MAD universal model.",
@@ -7927,6 +7928,47 @@ with tab1:
 
                         **Interrupted?** Just run the script again — it reloads every finished
                         strained run from the checkpoint and computes only what is missing.
+                        """)
+
+        if calc_type == "Ion Implantation":
+            from helpers.ion_implantation import setup_ion_implantation_ui
+            from helpers.generate_ion_implantation_script import generate_ion_implantation_script
+
+            ion_params = setup_ion_implantation_ui(
+                model_size, is_nep_model(selected_model, model_size),
+                structures=st.session_state.get("structures"),
+            )
+            if ion_params is not None:
+                st.markdown("---")
+                if 'generated_ion_implantation_script' not in st.session_state:
+                    st.session_state.generated_ion_implantation_script = None
+                if st.button("📝 Generate Ion Implantation Python Script (using current settings)",
+                             key="generate_ion_implantation_script_button", type="primary"):
+                    try:
+                        st.session_state.generated_ion_implantation_script = \
+                            generate_ion_implantation_script(ion_params, model_size)
+                        st.success("✅ Ion implantation script generated!")
+                    except Exception as e:
+                        st.error(f"❌ Failed to generate the ion implantation script: {e}")
+                        st.session_state.generated_ion_implantation_script = None
+                if st.session_state.generated_ion_implantation_script:
+                    with st.expander("🐍 View Generated Ion Implantation Script", expanded=True):
+                        st.code(st.session_state.generated_ion_implantation_script, language='python')
+                    st.download_button(
+                        label="💾 Download Ion Implantation Script (.py)",
+                        data=st.session_state.generated_ion_implantation_script,
+                        file_name="run_ion_implantation.py",
+                        mime="text/x-python",
+                        key="download_generated_ion_implantation_script",
+                        type='primary',
+                    )
+                    st.info("""
+                        **Instructions (Ion Implantation):**
+                        1. Save the script (e.g. `run_ion_implantation.py`) and put **one** structure file next to it.
+                        2. GPUMD must be available (`$GPUMD_COMMAND` or `gpumd` on PATH); the NEP model downloads on first use.
+                        3. Run: `python run_ion_implantation.py`
+                        4. Results in `implantation_results/`: `depth_distribution.png` (updated every 5 ions),
+                           `ions.csv`, `depth_profile.csv`, `ion_tracks.csv`, `final_structure.xyz`.
                         """)
 
         if calc_type == "Energy Grid Scan":
@@ -9896,6 +9938,7 @@ with tab_st:
         "Finite-T Elastic Properties",
         "NEB Calculation",
         "Virtual Tensile Test",
+        "Ion Implantation",
         "Energy Grid Scan",
         "Selected postprocessing scripts",
     ]
@@ -9907,6 +9950,7 @@ with tab_st:
             "Finite-T Elastic Properties":    "📝 Generate Finite-T Elastic Python Script",
             "NEB Calculation":                "📝 Generate Standalone NEB Script",
             "Virtual Tensile Test":           "📝 Generate Tensile Test Python Script",
+            "Ion Implantation":               "📝 Generate Ion Implantation Python Script",
             "Energy Grid Scan":               "📝 Generate Energy Grid Scan Script",
             "Selected postprocessing scripts":
                 "📝 Generate XRD Trajectory Script / Generate Average Structure Script",
