@@ -1097,6 +1097,9 @@ except Exception as e:
     md_params_script_str = pprint.pformat(md_params, indent=4, width=80)
     pre_npt_src = PRE_NPT_SRC.strip()
 
+    # TurboMACE engine (sidebar option): swaps the mace-torch part of the block.
+    from helpers.turbomace_engine import add_turbomace
+    calculator_setup_str = add_turbomace(calculator_setup_str, actual_selected_model, indent="")
     indented_calculator_setup = textwrap.indent(calculator_setup_str, "    ")
 
     custom_classes_str = """

@@ -41,6 +41,7 @@ Personal recommendation for the **maximum number of atoms** (for energies, geome
 ### Currently supported uMLIPs
 - [MACE](https://github.com/ACEsuit/mace)  
   - incl. MACE-MDP (dipole moments & polarizabilities of organic molecules, needs mace-torch 0.3.17), MACE-POLAR-1 and [uMOF-MH / uMOF-POLAR](https://arxiv.org/abs/2608.28100), MACE fine-tuned for metal-organic frameworks (the POLAR models need `pip install graph-longrange==0.4.4`)
+  - optional [TurboMACE](https://github.com/SMTG-Bham/TurboMACE) engine (sidebar checkbox): the same MACE model evaluated several times faster on GPU, in the interface and in the generated scripts
 - [CHGNet](https://github.com/CederGroupHub/chgnet)  
 - [SevenNet](https://github.com/MDIL-SNU/SevenNet)  
 - [Orb-v3](https://github.com/orbital-materials/orb-models)  
@@ -97,6 +98,7 @@ Currently, certain u-MLIP does not share compatible versions of certain packages
       **source mace_env/bin/activate**  
   6) Install all the necessary Python packages:  
    **pip install -r requirements.txt** (with CUDA for calculations optionally on GPU. For no CUDA, uncomment the related cuequivariance packages in the requirements file. However, it is strongly recommended to keep them)  
+   For the faster **TurboMACE** engine, use instead **pip install -r requirements/requirements-mace-turbomace.txt** (or add it to an existing environment with **pip install "turbomace[export,cuda12]"**; NVIDIA GPU with compute capability 8.0+, e.g. RTX 30xx or newer)  
   7) Run the app (always before running it, make sure to activate its Python virtual environment (Step 4a):  
       **streamlit run app.py**
   8) To update the application, write in the main folder:  

@@ -470,4 +470,23 @@ def create_citation_info():
                 </a>
             </div>
         </div>
+
+        <div class="model-section" style="border-left-color: #E65100;">
+            <div class="model-title">
+                <span class="model-icon">1️⃣9️⃣</span>
+                <span>TurboMACE engine (when ticked for a MACE model)</span>
+            </div>
+            <p style="margin:4px 0 10px 0; color:#2c3e50; font-size:14px;">
+                Fast C++/CUDA evaluation of MACE models. Cite the TurboMACE paper in
+                addition to the MACE model you run.
+            </p>
+            <div class="link-container">
+                <a href="https://arxiv.org/abs/2612.15932" target="_blank" class="citation-link">
+                    <span class="paper-icon"></span> Soulas, Slocombe, Smith &amp; Scanlon, TurboMACE, arXiv:2612.15932 (2026)
+                </a>
+                <a href="https://github.com/SMTG-Bham/TurboMACE" target="_blank" class="github-link">
+                    <span class="github-icon"></span> GitHub
+                </a>
+            </div>
+        </div>
         """, unsafe_allow_html=True)

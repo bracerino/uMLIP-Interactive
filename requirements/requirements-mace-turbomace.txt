@@ -1,0 +1,19 @@
+# MACE + TurboMACE environment — the main requirements.txt plus TurboMACE.
+# https://github.com/SMTG-Bham/TurboMACE  (arXiv:2612.15932; MIT AND LGPL-3.0-or-later AND Apache-2.0)
+#
+#   python3 -m venv mace_turbo_env
+#   source mace_turbo_env/bin/activate
+#   pip install -r requirements/requirements-mace-turbomace.txt
+#   streamlit run app.py
+#
+# Then tick "TurboMACE engine" in the sidebar (MACE models). The model is
+# converted once to a .tmace file, cached in ~/.cache/turbomace.
+#
+# GPU: NVIDIA compute capability 8.0 or newer (RTX 30xx / 40xx, A100, H100 ...).
+# The cuda12 extra adds the CUDA 12 engine that matches the CUDA 12 torch of
+# requirements.txt (torch 2.8.0). With a CUDA 13 torch use "turbomace[export]"
+# instead (needs NVIDIA driver >= 580). Older GPUs: build TurboMACE from source.
+# An existing MACE environment only needs:  pip install "turbomace[export,cuda12]==0.1.1"
+
+-r ../requirements.txt
+turbomace[export,cuda12]==0.1.1

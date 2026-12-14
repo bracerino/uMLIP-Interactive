@@ -289,7 +289,7 @@ def _neb_force_norms(neb_obj, n_inner, natoms):
         return float("nan"), []
 
 
-def _calc_block(selected_model, model_size, device, dtype,
+def _calc_block_base(selected_model, model_size, device, dtype,
                 mace_head=None, mace_dispersion=False, mace_dispersion_xc='pbe',
                 custom_mace_path=None, indent="    ", custom_sevennet_path=None, custom_grace_path=None,
                 mace_enable_cueq=False, sevennet_enable_cueq=False,
@@ -1773,3 +1773,14 @@ def render_neb_script_button(neb_params, selected_model, model_size, device, dty
 | `neb_energies.csv` | ✅ | ❌ |
 | `neb_profile.png` | ✅ | ❌ |
 """)
+
+
+def _calc_block(*args, **kwargs):
+    """_calc_block_base + the TurboMACE engine hook (sidebar option)."""
+    import inspect
+    from helpers.turbomace_engine import add_turbomace
+    code = _calc_block_base(*args, **kwargs)
+    bound = inspect.signature(_calc_block_base).bind(*args, **kwargs)
+    bound.apply_defaults()
+    return add_turbomace(code, bound.arguments.get("selected_model"),
+                         indent=bound.arguments.get("indent"))

@@ -129,7 +129,7 @@ def _fairchem_calculator_snippet(md_params, device):
     return "\n".join(lines)
 
 
-def _calculator_snippet(selected_model, model_size, device, dtype,
+def _calculator_snippet_base(selected_model, model_size, device, dtype,
                         mace_head, mace_dispersion, mace_dispersion_xc,
                         custom_mace_path, custom_upet_path,
                         polar_settings=None, custom_sevennet_path=None,
@@ -1629,3 +1629,12 @@ def _finite_t_elastic(p):
         "# the Debye temperature and the C_ij(T) plots.",
     ]
     return "\n".join(lines)
+
+
+def _calculator_snippet(*args, **kwargs):
+    """_calculator_snippet_base + the TurboMACE engine hook (sidebar option)."""
+    import inspect
+    from helpers.turbomace_engine import add_turbomace
+    code = _calculator_snippet_base(*args, **kwargs)
+    bound = inspect.signature(_calculator_snippet_base).bind(*args, **kwargs)
+    return add_turbomace(code, bound.arguments.get("selected_model"))

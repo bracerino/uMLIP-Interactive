@@ -161,6 +161,9 @@ from helpers.prophet_models import (
     is_prophet_model, build_prophet_calculator, prophet_is_spin_model,
     set_active_prophet_spins, get_active_prophet_spins, describe_prophet_spins,
 )
+from helpers.turbomace_engine import (
+    set_active_turbomace, turbomace_from_mace, TURBOMACE_PIP, TURBOMACE_REQUIREMENTS,
+)
 from helpers.hyff_models import (
     HYFF_FAMILY_NAME, HYFF_MODELS, HYFF_ENV_SETUP, HYFF_PIP,
     is_hyff_model, build_hyff_calculator, hyff_is_molecular,
@@ -3952,7 +3955,7 @@ def run_mace_calculation(structure_data, calc_type, model_size, device, optimiza
                          polar_settings=None, eos_params=None, custom_sevennet_path=None,
                          custom_grace_path=None, custom_mace_path=None,
                          mace_enable_cueq=False, sevennet_enable_cueq=False,
-                         nequip_accel=None, md_params=None):
+                         nequip_accel=None, md_params=None, use_turbomace=False):
     import time
     eos_b0_collected = []  # bulk moduli (GPa) from successful Birch-Murnaghan fits
     try:
@@ -4846,6 +4849,19 @@ def run_mace_calculation(structure_data, calc_type, model_size, device, optimiza
         if calculator is None:
             log_queue.put("❌ Failed to create calculator")
             return
+
+        if use_turbomace:
+            log_queue.put("Switching MACE to the TurboMACE engine "
+                          "(the first run converts the model, which can take a few minutes)...")
+            try:
+                calculator = turbomace_from_mace(calculator)
+                log_queue.put("✅ TurboMACE engine active")
+            except Exception as e:
+                log_queue.put(f"❌ TurboMACE failed: {e}")
+                log_queue.put(f"   Install it with: {TURBOMACE_PIP}  (or {TURBOMACE_REQUIREMENTS}), "
+                              "or untick 'TurboMACE engine' in the sidebar.")
+                log_queue.put("CALCULATION_FINISHED")
+                return
 
         log_queue.put("Calculator setup complete, starting structure calculations...")
 
@@ -5931,7 +5947,7 @@ with colx1:
             padding: 4px 11px;
             border-radius: 10px;
         ">
-            v0.14.6 · 12/05/2026
+            v0.14.7 · 12/14/2026
         </span>
     </div>
     """, unsafe_allow_html=True)
@@ -6682,7 +6698,45 @@ with st.sidebar:
     mace_enable_cueq = False
     is_mace_family = ((not use_qe) and "MACE" in selected_model
                       and "POLAR" not in selected_model.upper())
-    if is_mace_family and device == "cuda":
+
+    # TurboMACE engine (helpers/turbomace_engine.py): same MACE model evaluated
+    # by TurboMACE's C++/CUDA engine. Not for MDP (no energies) and MACE-OMOL
+    # (charge/spin go through mace-torch); POLAR is excluded above.
+    mace_use_turbomace = False
+    if (is_mace_family and selected_model not in (MDP_MODEL_KEY, MACE_OMOL_MODEL_KEY)
+            and device in ("cuda", "cpu")):
+        mace_use_turbomace = st.checkbox(
+            "TurboMACE engine (faster MACE)",
+            value=False,
+            key="mace_use_turbomace",
+            help=(
+                "Evaluates the same MACE model with TurboMACE (github.com/SMTG-Bham/"
+                "TurboMACE): same results, several times faster on GPU. The model is "
+                "converted once (a few minutes) and cached in ~/.cache/turbomace. "
+                "Applies to in-app runs and to every generated script. GPU needs "
+                "NVIDIA compute capability 8.0+ (RTX 30xx or newer). Install: "
+                f"{TURBOMACE_PIP} (or {TURBOMACE_REQUIREMENTS})."
+            ),
+        )
+        if mace_use_turbomace:
+            import importlib.util as _ilu
+            if _ilu.find_spec("turbomace") is None:
+                st.warning(
+                    "⚠️ **TurboMACE is not installed here**: generated scripts will use it, "
+                    "but an in-app run will stop with an error.\n\n"
+                    f"```\n{TURBOMACE_PIP}\n```")
+            if device == "cuda":
+                try:
+                    import torch as _t
+                    if _t.cuda.is_available() and _t.cuda.get_device_capability(0)[0] < 8:
+                        st.warning("⚠️ This GPU is older than compute capability 8.0; "
+                                   "TurboMACE's pip wheels do not support it.")
+                except Exception:
+                    pass
+    set_active_turbomace({"enabled": True, "model_key": selected_model}
+                         if mace_use_turbomace else None)
+
+    if is_mace_family and device == "cuda" and not mace_use_turbomace:
         mace_enable_cueq = st.checkbox(
             "⚡ cuEquivariance acceleration (enable_cueq)",
             value=False,
@@ -6975,7 +7029,8 @@ with st.sidebar:
         'head': mace_head,
         'dispersion': mace_dispersion,
         'dispersion_xc': mace_dispersion_xc,
-        'enable_cueq': mace_enable_cueq
+        'enable_cueq': mace_enable_cueq,
+        'turbomace': mace_use_turbomace,
     }
     # Rewritten on every rerun so a stale pick cannot survive a switch to CPU or
     # to a non-SevenNet model (the widget's own key would keep the old value).
@@ -8178,7 +8233,7 @@ with tab1:
                     "min / max bulk modulus) and `bulk_modulus_by_structure.png` "
                     "(bulk modulus vs. structure index).\n\n"
                     "💡 You can also run this calculation directly in the interface "
-                    "with the **🚀 Start Batch Calculation** button below."
+                    "with the **▶️ Start Batch Calculation** button below."
                 )
 
         if calc_type == "GA Structure Optimization":
@@ -10055,7 +10110,7 @@ with tab_st:
         col1, col2, col3 = st.columns(3)
         with col1:
             start_calc = st.button(
-                "🚀 Start Batch Calculation"
+                "▶️ Start Batch Calculation"
                 + (" (disabled in online version — compile locally)" if ONLINE_MODE else ""),
                 type="primary",
                 disabled=ONLINE_MODE or
@@ -10437,7 +10492,8 @@ with tab_st:
                 # A frozen copy: settings edited while MD runs do not leak into
                 # the structures that are still queued.
                 kwargs={'md_params': (copy.deepcopy(md_params)
-                                      if calc_type == "Molecular Dynamics" else None)},
+                                      if calc_type == "Molecular Dynamics" else None),
+                        'use_turbomace': bool(st.session_state.get('mace_config', {}).get('turbomace'))},
             )
             thread.start()
             st.rerun()

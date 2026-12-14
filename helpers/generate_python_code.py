@@ -1997,7 +1997,7 @@ def _generate_structure_creation_code(structures):
     return "\n".join(code_lines)
 
 
-def _generate_calculator_setup_code(model_size, device, selected_model_key=None, dtype="float64",
+def _generate_calculator_setup_code_base(model_size, device, selected_model_key=None, dtype="float64",
                                     mace_head=None, mace_dispersion=False, mace_dispersion_xc="pbe",
                                     custom_mace_path=None, custom_upet_path=None,
                                     polar_settings=None, custom_sevennet_path=None, custom_grace_path=None,
@@ -7768,3 +7768,12 @@ def _generate_phonon_code(phonon_params, optimization_params, calc_formation_ene
     log("💾 Summary saved to results/phonon_summary.txt")
 '''
     return code
+
+
+def _generate_calculator_setup_code(*args, **kwargs):
+    """_generate_calculator_setup_code_base + the TurboMACE engine hook (sidebar option)."""
+    import inspect
+    from helpers.turbomace_engine import add_turbomace
+    code = _generate_calculator_setup_code_base(*args, **kwargs)
+    bound = inspect.signature(_generate_calculator_setup_code_base).bind(*args, **kwargs)
+    return add_turbomace(code, bound.arguments.get("selected_model_key"))

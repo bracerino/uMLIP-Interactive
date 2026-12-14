@@ -50,7 +50,7 @@ SEO_KEYWORDS = [
     "machine learning interatomic potential",
     "universal machine learning interatomic potentials", "machine learning force field",
     "MLIP simulation", "molecular dynamics", "MD simulation online",
-    "atomistic simulation GUI", "ASE", "MACE", "MACE-MP", "UMA", "fairchem",
+    "atomistic simulation GUI", "ASE", "MACE", "MACE-MP", "TurboMACE", "UMA", "fairchem",
     "Orb-v3", "SevenNet", "MatterSim", "CHGNet", "GRACE", "PET-MAD", "NequIP",
     "Allegro", "Nequix", "UPET", "Prophet", "HyFF", "DPA", "ALIGNN-FF", "phonons", "phonon calculation",
     "elastic constants", "Birch-Murnaghan equation of state", "geometry optimization",

@@ -55,7 +55,7 @@ def is_multihead_mace(selected_model):
             or "MH-0" in selected_model or "MH-1" in selected_model)
 
 
-def build_calculator_code(selected_model, model_size, device, dtype,
+def build_calculator_code_base(selected_model, model_size, device, dtype,
                           custom_sevennet_path=None, custom_grace_path=None,
                           custom_mace_path=None, mace_enable_cueq=False,
                           sevennet_enable_cueq=False, mace_head=None,
@@ -640,3 +640,12 @@ except Exception as e:
 
 
     return model_imports, calculator_setup_str
+
+
+def build_calculator_code(*args, **kwargs):
+    """build_calculator_code_base + the TurboMACE engine hook (sidebar option)."""
+    import inspect
+    from helpers.turbomace_engine import add_turbomace
+    imports, setup = build_calculator_code_base(*args, **kwargs)
+    bound = inspect.signature(build_calculator_code_base).bind(*args, **kwargs)
+    return imports, add_turbomace(setup, bound.arguments.get("selected_model"))
