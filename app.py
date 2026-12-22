@@ -5959,6 +5959,40 @@ if show_citations:
     create_citation_info()
 
 
+# the box pointing to the desktop version, next to the info box (the desktop version itself sets False)
+SHOW_DESKTOP_BANNER = True
+DESKTOP_VERSION_URL = "https://github.com/bracerino/uMLIP-Interactive-Desktop"
+# direct download of the Windows installer; change with each release (tag and file name)
+DESKTOP_WINDOWS_URL = DESKTOP_VERSION_URL + "/releases/download/v0.1.0/uMLIP-Interactive-0.1.0-Setup.exe"
+_GITHUB_LOGO = ('<svg height="18" width="18" viewBox="0 0 16 16" aria-hidden="true" style="fill:currentColor;vertical-align:-3px;">'
+                '<path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94'
+                '-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07'
+                '-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0'
+                ' 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25'
+                '.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>')
+
+
+def _desktop_version_html():
+    """The box pointing to the installable desktop version (the desktop version leaves it out)."""
+    logo = _GITHUB_LOGO.replace('height="18" width="18"', 'height="15" width="15"')
+    return f"""
+    <div style="flex:0 0 27%;min-width:200px;max-width:360px;margin:10px 0;padding:14px 16px;border-radius:8px;
+                border:1px solid #d9dde4;background:#f4f5f7;color:#2d3440;font-family:Arial, sans-serif;
+                font-size:15px;line-height:1.5;display:flex;flex-direction:column;justify-content:center;">
+      <div>🖥️ <b>New: uMLIP-Interactive Desktop</b> <span style="font-size:11.5px;font-weight:700;background:#e2e6ec;
+      color:#4a5568;padding:1px 7px;border-radius:6px;">beta</span></div>
+      <div style="margin-top:4px;">Installers for Windows and Ubuntu, with a job queue.</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">
+        <a href="{DESKTOP_WINDOWS_URL}" style="background:#0f6cbd;color:#fff;font-weight:600;font-size:13.5px;
+           padding:6px 12px;border-radius:8px;text-decoration:none;display:inline-block;max-width:100%;box-sizing:border-box;">⬇️ Windows installer</a>
+        <a href="{DESKTOP_VERSION_URL}" target="_blank" style="background:#24292f;color:#fff;font-weight:600;font-size:13.5px;
+           padding:6px 12px;border-radius:8px;text-decoration:none;display:inline-block;max-width:100%;box-sizing:border-box;">{logo}&nbsp;GitHub</a>
+      </div>
+    </div>
+    """
+
+
+
 if 'structures' not in st.session_state:
     st.session_state.structures = {}
 if 'results' not in st.session_state:
@@ -7359,67 +7393,75 @@ with tab1:
 </a>
 """, unsafe_allow_html=True)
     st.sidebar.markdown(_journal_badge_html(), unsafe_allow_html=True)
-    if st.session_state.structures:
-        pass
-    else:
-        # The upload prompt is not shown online; only the citation block below is.
-        upload_info = "" if ONLINE_MODE else """
-          <strong>ℹ️ Info:</strong> Please upload at least one crystal structure file
-          (<code>.cif</code>, <code>.poscar / .vasp / POSCAR</code>, <code>extended .xyz</code>, <code>.lmp</code>).
-          Alternatively, you can select a calculation setup, configure it, generate the standalone
-          Python script, and run it directly in a folder containing your crystal structure."""
-        st.markdown(
-            f"""
-        <div style="
-          background-color: #e8f4fd;
-          border-left: 6px solid #2196f3;
-          padding: 15px;
-          border-radius: 8px;
-          font-family: Arial, sans-serif;
-          color: #0d47a1;
-          max-width: 1100px;
-          margin: 10px 0;
-        ">
-          {upload_info}
-          <div style="margin-top: 8px;">
-          If you like the uMLIP-Interactive, please
-          <strong><a style="color:#0b63c4;" href="https://www.sciencedirect.com/science/article/pii/S2238785426004540" target="_blank">📖 cite this work</a></strong>.
-          Please also cite the:
-          <strong><a style="color:#0b63c4;" href="https://doi.org/10.1088/1361-648X/aa680e" target="_blank">📖 Atomic Simulation Environment (ASE)</a></strong>
-          and the publications corresponding to the employed uMLIPs:
-          <strong><span style="color:#0b63c4;">(see 'Show Model Citations' in the right corner)</span></strong>
-          </div>
-        </div>
-            """,
-            unsafe_allow_html=True,
-        )
+    # The info boxes and the desktop box are drawn as one row, so they touch and share a height.
+    _info_boxes = []
+    if True:
+        if st.session_state.structures:
+            pass
+        else:
+            # The upload prompt is not shown online; only the citation block below is.
+            upload_info = "" if ONLINE_MODE else """
+              <strong>ℹ️ Info:</strong> Please upload at least one crystal structure file
+              (<code>.cif</code>, <code>.poscar / .vasp / POSCAR</code>, <code>extended .xyz</code>, <code>.lmp</code>).
+              Alternatively, you can select a calculation setup, configure it, generate the standalone
+              Python script, and run it directly in a folder containing your crystal structure."""
+            _info_boxes.append(
+                f"""
+            <div style="
+              background-color: #e8f4fd;
+              border-left: 6px solid #2196f3;
+              padding: 15px;
+              border-radius: 8px;
+              font-family: Arial, sans-serif;
+              color: #0d47a1;
+              max-width: 1100px;
+              margin: 10px 0;
+            ">
+              {upload_info}
+              <div style="margin-top: 8px;">
+              If you like the uMLIP-Interactive, please
+              <strong><a style="color:#0b63c4;" href="https://www.sciencedirect.com/science/article/pii/S2238785426004540" target="_blank">📖 cite this work</a></strong>.
+              Please also cite the:
+              <strong><a style="color:#0b63c4;" href="https://doi.org/10.1088/1361-648X/aa680e" target="_blank">📖 Atomic Simulation Environment (ASE)</a></strong>
+              and the publications corresponding to the employed uMLIPs:
+              <strong><span style="color:#0b63c4;">(see 'Show Model Citations' in the right corner)</span></strong>
+              </div>
+            </div>
+                """
+            )
 
-    if ONLINE_MODE:
-        st.markdown(
-            """
-        <div style="
-          background-color: #fff4e5;
-          border-left: 6px solid #ff9800;
-          padding: 15px;
-          border-radius: 8px;
-          font-family: Arial, sans-serif;
-          color: #663c00;
-          max-width: 1100px;
-          margin: 10px 0;
-        ">
-          <strong>🌐 Online version.</strong> Running simulations in the interface
-          and uploading structures are <strong>disabled</strong> here. You can
-          configure any calculation below and <strong>generate the standalone
-          Python script</strong>, then run it on your own machine.
-          <div style="margin-top: 8px;">
-          ▶️ To run simulations directly in the interface (with structure upload),
-          please <strong>install and compile the app locally</strong>:
-          <a style="color:#0b63c4;" href="https://github.com/bracerino/uMLIP-Interactive" target="_blank">github.com/bracerino/uMLIP-Interactive</a>.
-          </div>
-        </div>
-            """,
-            unsafe_allow_html=True,
-        )
+        if ONLINE_MODE:
+            _info_boxes.append(
+                """
+            <div style="
+              background-color: #fff4e5;
+              border-left: 6px solid #ff9800;
+              padding: 15px;
+              border-radius: 8px;
+              font-family: Arial, sans-serif;
+              color: #663c00;
+              max-width: 1100px;
+              margin: 10px 0;
+            ">
+              <strong>🌐 Online version.</strong> Running simulations in the interface
+              and uploading structures are <strong>disabled</strong> here. You can
+              configure any calculation below and <strong>generate the standalone
+              Python script</strong>, then run it on your own machine.
+              <div style="margin-top: 8px;">
+              ▶️ To run simulations directly in the interface (with structure upload),
+              please <strong>install and compile the app locally</strong>:
+              <a style="color:#0b63c4;" href="https://github.com/bracerino/uMLIP-Interactive" target="_blank">github.com/bracerino/uMLIP-Interactive</a>.
+              </div>
+            </div>
+                """
+            )
+    if _info_boxes:
+        # side by side at every width: the desktop box keeps about a quarter of the row
+        _row = ('<div style="display:flex;gap:10px;align-items:stretch;">'
+                '<div style="flex:1;min-width:0;">' + "".join(_info_boxes) + '</div>'
+                + (_desktop_version_html() if SHOW_DESKTOP_BANNER else "") + '</div>')
+        # one line per tag: indented lines would otherwise be read as code by Markdown
+        st.markdown(" ".join(l.strip() for l in _row.splitlines() if l.strip()), unsafe_allow_html=True)
 
     if True:
         col_tutorials, col_preview_toggle = st.columns([2, 1])

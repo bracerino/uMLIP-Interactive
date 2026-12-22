@@ -1302,9 +1302,9 @@ def create_npt_analysis_plots(trajectory_data, md_params):
     fig.add_trace(go.Scatter(x=times_ps, y=volumes, name='Volume', line=dict(color='purple', width=3)), row=1, col=2)
 
     # Cell angles
-    angles_alpha = [np.degrees(Cell(data['cell']).angles()[0]) for data in trajectory_data]
-    angles_beta = [np.degrees(Cell(data['cell']).angles()[1]) for data in trajectory_data]
-    angles_gamma = [np.degrees(Cell(data['cell']).angles()[2]) for data in trajectory_data]
+    angles_alpha = [Cell(data['cell']).angles()[0] for data in trajectory_data]
+    angles_beta = [Cell(data['cell']).angles()[1] for data in trajectory_data]
+    angles_gamma = [Cell(data['cell']).angles()[2] for data in trajectory_data]
 
     fig.add_trace(go.Scatter(x=times_ps, y=angles_alpha, name='α', line=dict(color='red', width=2)), row=2, col=1)
     fig.add_trace(go.Scatter(x=times_ps, y=angles_beta, name='β', line=dict(color='blue', width=2)), row=2, col=1)
