@@ -53,8 +53,10 @@ deepmd-kit==3.2.0
 #                 'nvalchemiops' or 'vesin', but neither is importable".
 mpich
 e3nn
-vesin
-vesin-torch
+#                 Pinned to 0.6.2: deepmd imports `vesin.torch`, which only
+#                 vesin 0.6.0-0.6.2 provide (0.6.3+ dropped it).
+vesin==0.6.2
+vesin-torch==0.6.2
 
 # Fetches the checkpoints from huggingface.co/deepmodelingcommunity.
 huggingface_hub

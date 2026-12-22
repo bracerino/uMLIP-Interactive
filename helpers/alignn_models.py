@@ -88,6 +88,42 @@ def _alignn_fix_forces(calculator):
 # ---------------------------------------------------------------------------
 # In-app calculator
 # ---------------------------------------------------------------------------
+def _figshare_model(get_figshare_model_ff, model_name):
+    """``get_figshare_model_ff``, also on Windows on the first download.
+
+    alignn opens the downloaded zip without closing it and then deletes it, which
+    Windows refuses ("[WinError 32] ... being used by another process") although
+    the checkpoint is already unpacked. Then: let the open handles go, delete the
+    zip, and use the unpacked folder.
+    """
+    try:
+        folder = get_figshare_model_ff(model_name=model_name)
+        # a zip an earlier first download could not delete (see below)
+        import os
+        leftover = os.path.join(folder, model_name + ".zip")
+        if os.path.exists(leftover) and os.path.exists(os.path.join(folder, "best_model.pt")):
+            try:
+                os.remove(leftover)
+            except OSError:
+                pass
+        return folder
+    except PermissionError as e:
+        import gc
+        import os
+        zfile = getattr(e, "filename", None) or ""
+        folder = os.path.dirname(zfile)
+        if not (zfile.endswith(".zip") and os.path.exists(os.path.join(folder, "best_model.pt"))
+                and os.path.exists(os.path.join(folder, "config.json"))):
+            raise
+        e.__traceback__ = None   # its frames hold the open zip
+        gc.collect()
+        try:
+            os.remove(zfile)
+        except OSError:
+            pass   # the next start removes it
+        return folder
+
+
 def build_alignn_calculator(model_size, device="cpu", log=None):
     """Build the ASE calculator for an ALIGNN-FF checkpoint, downloading if needed."""
     from alignn.ff.ff import AlignnAtomwiseCalculator, get_figshare_model_ff
@@ -97,7 +133,7 @@ def build_alignn_calculator(model_size, device="cpu", log=None):
         log(f"  Checkpoint:     {model_name}")
         log("   (downloads from Figshare on first use, then cached "
             "in ~/.cache/atomgptlab/alignn_ff/)")
-    path = get_figshare_model_ff(model_name=model_name)
+    path = _figshare_model(get_figshare_model_ff, model_name)
     if log:
         log(f"  Model folder:   {path}")
     return _alignn_fix_forces(

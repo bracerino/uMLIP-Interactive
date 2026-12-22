@@ -38,6 +38,16 @@ class _NoTorchModule(types.ModuleType):
     __version__ = "0 (not installed)"
     IS_STUB = True
 
+    # Real (empty) classes for the names other libraries test with issubclass /
+    # isinstance: scipy, through array-api-compat, asks issubclass(x, torch.Tensor)
+    # whenever "torch" is in sys.modules, and a non-class there raises TypeError
+    # (GRACE, a TensorFlow model, failed with it in an environment without torch).
+    class Tensor: pass
+    class dtype: pass
+    class device: pass
+    class Size(tuple): pass
+    class Generator: pass
+
     def __getattr__(self, name):
         if name.startswith("__"):
             raise AttributeError(name)

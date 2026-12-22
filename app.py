@@ -7,6 +7,8 @@ configure_tf_logging()
 # runs in GPUMD. A no-op stand-in then covers the torch housekeeping calls.
 # Does nothing when torch is installed.
 from helpers.optional_torch import TORCH_IS_STUB  # noqa: F401
+# SevenNet imports the Unix-only fcntl; on Windows a stand-in is registered.
+from helpers.windows_fcntl import FCNTL_IS_STAND_IN  # noqa: F401
 
 from ase.constraints import FixAtoms, FixCartesian
 import streamlit as st
@@ -5963,7 +5965,7 @@ if show_citations:
 SHOW_DESKTOP_BANNER = True
 DESKTOP_VERSION_URL = "https://github.com/bracerino/uMLIP-Interactive-Desktop"
 # direct download of the Windows installer; change with each release (tag and file name)
-DESKTOP_WINDOWS_URL = DESKTOP_VERSION_URL + "/releases/download/v0.1.0/uMLIP-Interactive-0.1.0-Setup.exe"
+DESKTOP_WINDOWS_URL = DESKTOP_VERSION_URL + "/releases/download/v0.1.3/uMLIP-Interactive-0.1.3-Setup.exe"
 _GITHUB_LOGO = ('<svg height="18" width="18" viewBox="0 0 16 16" aria-hidden="true" style="fill:currentColor;vertical-align:-3px;">'
                 '<path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94'
                 '-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07'
@@ -6852,10 +6854,12 @@ with st.sidebar:
         nequip_accel = st.selectbox(
             "⚡ GPU acceleration (nequip model modifier)",
             _accel_keys,
-            # Default to the first entry in the family's table: Triton for
-            # Allegro, cuEquivariance for NequIP. Whether the kernel package is
-            # actually present here is shown by the ✅ / ⬇️ mark on each option.
-            index=1,
+            # Default to the first kernel of the family's table that is installed
+            # here (Triton for Allegro, cuEquivariance for NequIP), else to none:
+            # on Windows neither comes with PyTorch, and a default that stops
+            # every run with "No module named 'triton'" helps nobody.
+            index=next((i for i, k in enumerate(_accel_keys)
+                        if k and _ilu.find_spec(_nequip_accels[k]["module"])), 0),
             format_func=_accel_label,
             key="nequip_accel",
             help=(
